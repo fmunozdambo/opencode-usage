@@ -1,12 +1,11 @@
 # OpenCode Usage
 
-GUI-only OpenCode Desktop plugin showing the **Console credit balance** and
+OpenCode Desktop plugin showing the **Console credit balance** and
 **OpenCode Go usage limits** (5-hour, weekly, and monthly windows) as
 used-percentage progress bars.
 
-It runs entirely on the Desktop machine and talks to the same OpenCode server
-Desktop is connected to. No server plugin, TUI part, or RPC registration is
-needed on the server.
+The plugin runs in Desktop and reads the active OpenCode Console or OpenCode Go
+sign-in from the OpenCode server Desktop uses.
 
 ## Features
 
@@ -39,10 +38,9 @@ Requirements:
 
 - OpenCode Desktop with GUI plugin contract `1.22` (OpenCode `2.6.4` or
   newer).
-- The OpenCode server Desktop is connected to is signed in to OpenCode Console
-  or OpenCode Go. The server can be remote (such as `ops`) or local.
-- Outbound HTTPS access from the Mac/Desktop machine to `opencode.ai` so the
-  GUI can call the usage and billing endpoints.
+- Active OpenCode Console or OpenCode Go sign-in in OpenCode.
+- Outbound HTTPS access from the Desktop machine to `opencode.ai` for the
+  usage and billing endpoints.
 - Approve the plugin's `network` capability in Desktop when prompted.
 
 The plugin is a local OpenCode Desktop plugin folder. Extract the release
@@ -61,17 +59,6 @@ tar -xzf ~/Downloads/opencode-usage-gui-v0.5.0.tar.gz \
 Desktop asks once to enable **OpenCode Usage**. After editing plugin files,
 reload from **Settings › Extensions › Plugins** or relaunch Desktop; run
 `opencode-desktop --plugin-index` to inspect loaded GUI plugins.
-
-### Remote servers
-
-Desktop loads third-party GUI plugins from the machine running Desktop, not
-from a remote server. With this GUI-only plugin:
-
-1. Install it only on the **Mac/Desktop machine**.
-2. Do **not** install a server plugin on the remote server. Desktop's existing
-   server connection and credential are enough.
-3. Keep Desktop connected to any OpenCode server whose Console/Go sign-in
-   should be read.
 
 ### Local copy from this repository
 
@@ -111,18 +98,16 @@ package entry directly:
 
 ## Data sources
 
-The GUI-only plugin makes these read-only calls:
+The plugin makes these read-only calls:
 
-- `GET /api/credential` on the connected OpenCode server to read the active
+- `GET /api/credential` on the OpenCode server Desktop uses to read the active
   `opencode` (Console OAuth) or `opencode-go` credential.
 - `https://opencode.ai/zen/go/v1/usage`
 - `https://opencode.ai/console/api/go/status`
 - `https://opencode.ai/console/api/billing/status`
 
-The credential is held in memory only, is never logged or written by the
-plugin, and is sent only as a Bearer token to those `opencode.ai` endpoints.
-If the connected server has no active Console or OpenCode Go sign-in, the
-sidebar displays a signed-out message.
+The plugin keeps the credential in memory and sends it as a Bearer token to
+those `opencode.ai` endpoints.
 
 ## Package layout
 
@@ -133,4 +118,4 @@ sidebar displays a signed-out message.
 - `gui/usage.js`: credential selection, direct API requests, and response
   parsers.
 - `gui/icons/`: `dollar.svg` and `refresh.svg`.
-- `package.json` exports only `./gui-experimental` → `./gui/plugin.toml`.
+- `package.json` exports `./gui-experimental` → `./gui/plugin.toml`.

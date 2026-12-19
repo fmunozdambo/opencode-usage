@@ -2,13 +2,12 @@
  * OpenCode Desktop GUI part: OpenCode Go usage windows and Console credit
  * balance.
  *
- * GUI-only: reads the active Console / OpenCode Go credential from the
- * connected OpenCode server and calls the read-only usage and billing
- * endpoints directly from Desktop. No server plugin or RPC is needed. The
- * sidebar uses OpenCode's native chrome tokens, sizing, and row rhythm; it
- * shows the compact 5-hour, weekly, and monthly Go usage bars with reset
- * countdowns plus the Console balance. The title bar, panel, and Settings
- * page show the fuller breakdown.
+ * Reads the active Console / OpenCode Go credential from the OpenCode server
+ * Desktop uses and calls the read-only usage and billing endpoints from
+ * Desktop. The sidebar uses OpenCode's native chrome tokens, sizing, and row
+ * rhythm; it shows the compact 5-hour, weekly, and monthly Go usage bars with
+ * reset countdowns plus the Console balance. The title bar, panel, and
+ * Settings page show the fuller breakdown.
  */
 const plugin = require("@opencode/plugin")
 const ui = require("@opencode/ui")
@@ -282,7 +281,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const resolved = selectToken(credentials)
     if (!resolved) {
       throw new Error(
-        "No OpenCode Console or OpenCode Go credential found. Sign in to OpenCode Console on the connected server.",
+        "No OpenCode Console or OpenCode Go credential found. Sign in to OpenCode Console in OpenCode.",
       )
     }
     return resolved
@@ -745,7 +744,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
       children.push(
         ui.text(
-          "Reads the active OpenCode Console sign-in from the connected OpenCode server and requests usage and billing directly from Desktop. Nothing is stored by this plugin.",
+          "Uses the active OpenCode Console sign-in from OpenCode and requests usage and billing directly from Desktop. Credentials stay in memory.",
           {
             size: 11,
             color: "text-weaker",

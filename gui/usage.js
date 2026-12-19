@@ -1,9 +1,9 @@
 /**
- * GUI-only data layer for OpenCode Usage.
+ * Desktop data layer for OpenCode Usage.
  *
- * Reads the active Console / OpenCode Go credential from the connected
- * OpenCode server and calls the read-only usage and billing endpoints from
- * Desktop. The credential stays in memory and is never stored by the plugin.
+ * Reads the active Console / OpenCode Go credential from the OpenCode server
+ * Desktop uses and calls the read-only usage and billing endpoints from
+ * Desktop. The credential stays in memory.
  */
 
 const USAGE_URL = "https://opencode.ai/zen/go/v1/usage"
