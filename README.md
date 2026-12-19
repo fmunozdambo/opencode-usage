@@ -49,6 +49,10 @@ Add the plugin using OpenCode's plugin command:
 opencode plugin add github:fmunozdambo/opencode-usage
 ```
 
+If you previously extracted the plugin manually into
+`~/.config/opencode/plugins/opencode-usage`, remove that folder first to avoid
+loading it twice.
+
 Relaunch OpenCode Desktop. Desktop asks once to enable **OpenCode Usage**;
 approve its `network` capability so it can fetch usage and balance data.
 
