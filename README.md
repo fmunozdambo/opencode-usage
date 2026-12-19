@@ -8,13 +8,16 @@ bars in both the OpenCode terminal UI and OpenCode Desktop.
 
 ### Desktop (OpenCode Desktop)
 
-- **Left sidebar section**: Console balance and OpenCode Go 5-hour, weekly, and
-  monthly usage progress bars with percent used, plus a refresh button.
+- **Left sidebar section**: compact, native-styled Console balance and OpenCode
+  Go 5-hour, weekly, and monthly progress bars with `% used` and reset
+  countdowns, plus a refresh button. Click the header/chevron to collapse it;
+  hover a window for its exact reset time and used/limit USD. The section uses
+  OpenCode's semantic theme tokens and follows theme/scheme changes live.
 - **Title bar summary**: compact `$19.61 · 5h 7% · wk 4% · mo 23%` (click to
   open).
 - **Panel "Usage & Balance"**: Console balance; OpenCode Go windows with
-  progress bars, `% used`, reset countdowns, used/limit USD, and plan renewal
-  info.
+  progress bars, `% used`, exact reset time and countdown, used/limit USD, and
+  plan renewal info.
 - **Settings › OpenCode Usage**: the same balance and Go usage breakdown as a
   settings page with a Refresh action.
 - **Commands**: `OpenCode Usage: Open usage & balance` and
@@ -49,7 +52,7 @@ opencode plugin add 'github:fmunozdambo/opencode-usage'
 Or pin a release tag:
 
 ```sh
-opencode plugin add 'github:fmunozdambo/opencode-usage#v0.3.0'
+opencode plugin add 'github:fmunozdambo/opencode-usage#v0.4.0'
 ```
 
 If HTTPS Git authentication is not available, use SSH:
@@ -100,7 +103,8 @@ package entry directly:
       "package": "github:fmunozdambo/opencode-usage",
       "options": {
         "refreshSeconds": 60,
-        "cacheSeconds": 15
+        "cacheSeconds": 15,
+        "sidebarCollapsed": false
       }
     }
   ]
@@ -109,6 +113,8 @@ package entry directly:
 
 - `refreshSeconds` (default `60`, minimum `15`): UI polling interval.
 - `cacheSeconds` (default `15`, minimum `0`): server-side response cache TTL.
+- `sidebarCollapsed` (default `false`): start the Desktop sidebar section
+  collapsed; the header/chevron still expands it in the window.
 
 ## Data sources
 

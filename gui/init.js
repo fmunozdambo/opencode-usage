@@ -3,9 +3,10 @@
  * balance.
  *
  * Values come from the server part over the `opencode-usage` RPC, so the
- * credential stays on the server. Shows the 5-hour, weekly, and monthly Go
- * windows as used-percentage progress bars plus the Console balance in the
- * sidebar, title bar, panel, and Settings page.
+ * credential stays on the server. The sidebar uses OpenCode's native chrome
+ * tokens, sizing, and row rhythm; it shows the compact 5-hour, weekly, and
+ * monthly Go usage bars with reset countdowns plus the Console balance. The
+ * title bar, panel, and Settings page show the fuller breakdown.
  */
 const plugin = require("@opencode/plugin")
 const ui = require("@opencode/ui")
@@ -25,6 +26,13 @@ const CARD = Object.freeze({
   borderWidth: 1,
   radius: 8,
 })
+
+// Match the Desktop sidebar's native section headers and rows:
+// 12/13 pt chrome type, 8 pt leading inset, 24 pt header rhythm.
+const SIDEBAR = Object.freeze({ w: "full", gap: 2 })
+const SIDEBAR_HEAD = Object.freeze({ size: 12, weight: "medium", lineHeight: 16, tracking: -0.04 })
+const SIDEBAR_TEXT = Object.freeze({ size: 12, lineHeight: 16, tracking: -0.04 })
+const SIDEBAR_META = Object.freeze({ size: 11, lineHeight: 14, tabular: true })
 
 function isNum(value) {
   return typeof value === "number" && Number.isFinite(value)
@@ -56,21 +64,21 @@ function isLimited(window) {
 function toneForWindow(window) {
   if (isLimited(window)) return "danger"
   if (usedPercent(window) >= 80) return "warning"
-  return "success"
+  return "neutral"
 }
 
 function toneForBalance(available) {
   if (!isNum(available)) return "neutral"
   if (available <= 0) return "danger"
   if (available < 5) return "warning"
-  return "success"
+  return "neutral"
 }
 
 function toneColor(tone) {
   if (tone === "danger") return "status-danger"
   if (tone === "warning") return "status-warning"
   if (tone === "success") return "status-success"
-  return "text-base"
+  return "text-chrome"
 }
 
 function shortError(value, max) {
@@ -126,6 +134,14 @@ function countdown(iso, now) {
   if (days > 0) return `${days}d ${String(hours % 24).padStart(2, "0")}h`
   if (hours > 0) return `${hours}h ${String(minutes % 60).padStart(2, "0")}m`
   return `${minutes}m`
+}
+
+function resetDetail(iso, now) {
+  const when = formatReset(iso)
+  const left = countdown(iso, now)
+  if (!when) return ""
+  if (!left) return `resets ${when}`
+  return left === "now" ? `resets ${when} (now)` : `resets ${when} (in ${left})`
 }
 
 function formatReset(iso) {
@@ -202,6 +218,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const options = ctx.options ?? {}
   const configured = Number(options.refreshSeconds ?? 60)
   const refreshSeconds = Number.isFinite(configured) && configured > 0 ? Math.max(15, configured) : 60
+  let sidebarExpanded = options.sidebarCollapsed !== true
 
   let state = { loading: true, refreshing: false, snapshot: undefined, error: undefined }
   let disposed = false
@@ -212,7 +229,8 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function presentationVersion() {
     const theme = Theme.Current()
-    return `${theme.id}|${theme.scheme}|${App.Locale()}`
+    const dark = typeof Theme.IsDark === "function" ? Theme.IsDark() : theme.scheme === "dark"
+    return `${theme.id}|${theme.scheme}|${dark}|${App.Locale()}`
   }
 
   function version() {
@@ -307,16 +325,94 @@ module.exports = plugin.defineWindow((ctx) => {
     Layout.OpenSettings("opencode-usage")
   }
 
+  function sidebarWindow(view, window, now) {
+    const name = WINDOW_NAMES[window.id] ?? window.label ?? String(window.id)
+    const tone = toneForWindow(window)
+    const right = [
+      ui.text(percentText(window), {
+        ...SIDEBAR_TEXT,
+        weight: "medium",
+        tabular: true,
+        color: toneColor(tone),
+      }),
+    ]
+    if (window.resetsAt) {
+      const left = countdown(window.resetsAt, now)
+      right.push(
+        ui.text(left === "now" ? "resets now" : `resets ${left}`, {
+          ...SIDEBAR_META,
+          color: "text-faint",
+          truncate: true,
+          shrink: true,
+          minW: 0,
+        }),
+      )
+    }
+    const content = ui.col({ key: window.id, w: "full", px: 8, gap: 2 }, [
+      ui.row({ w: "full", align: "center", justify: "between", gap: 6 }, [
+        ui.text(name, {
+          ...SIDEBAR_TEXT,
+          color: "text-muted",
+          truncate: true,
+          shrink: true,
+          minW: 0,
+        }),
+        ui.row({ align: "center", gap: 4, shrink: true, minW: 0 }, right),
+      ]),
+      ui.progressBar({
+        value: barPercent(window),
+        max: 100,
+        tone,
+        height: 3,
+        label: `Go ${name} usage`,
+      }),
+    ])
+
+    return content
+  }
+
   function renderSidebar(view) {
-    return view.Memo("opencode-usage-sidebar", version(), () => {
+    return view.Memo("opencode-usage-sidebar", `${version()}|${sidebarExpanded ? "open" : "closed"}`, () => {
       const snapshot = state.snapshot
+      const now = Date.now()
+      const toggleLabel = sidebarExpanded ? "Collapse OpenCode Usage" : "Expand OpenCode Usage"
       const children = [
-        ui.row({ w: "full", align: "center", justify: "between", gap: 6 }, [
-          ui.row({ align: "center", gap: 6 }, [
-            ui.icon("dollar", { size: 14, color: "icon-weak" }),
-            ui.text("OpenCode Usage", { size: 12, weight: "semibold", color: "text-weak" }),
-          ]),
+        ui.row({ w: "full", h: 24, align: "center", gap: 2, pr: 2 }, [
+          ui.row(
+            {
+              key: "toggle",
+              grow: 1,
+              h: 24,
+              align: "center",
+              gap: 4,
+              pl: 8,
+              pr: 4,
+              minW: 0,
+              radius: 6,
+              hover: "surface-hover",
+              role: "button",
+              label: toggleLabel,
+              onPress: view.Handler(() => {
+                sidebarExpanded = !sidebarExpanded
+                bump()
+              }),
+            },
+            [
+              ui.text("OpenCode Usage", {
+                ...SIDEBAR_HEAD,
+                color: "text-faint",
+                truncate: true,
+                shrink: true,
+                minW: 0,
+              }),
+              ui.icon(sidebarExpanded ? "chevron-down" : "chevron-right", {
+                size: 12,
+                color: "icon-weaker",
+              }),
+            ],
+          ),
           ui.iconButton({
+            key: "refresh",
             icon: "refresh",
             label: "Refresh OpenCode usage and balance",
             size: "small",
@@ -329,65 +425,114 @@ module.exports = plugin.defineWindow((ctx) => {
         ]),
       ]
 
+      if (!sidebarExpanded) return ui.col(SIDEBAR, children)
+
       if (!snapshot) {
-        if (state.error) {
-          children.push(ui.text(shortError(state.error, 80), { size: 12, color: "status-danger", wrap: true }))
-        } else {
-          children.push(ui.text("Loading usage and balance…", { size: 12, color: "text-weaker" }))
-        }
-        return ui.col(CARD, children)
+        children.push(
+          ui.col({ w: "full", px: 8 }, [
+            state.error
+              ? ui.text(shortError(state.error, 80), {
+                  ...SIDEBAR_META,
+                  color: "status-danger",
+                  wrap: true,
+                })
+              : ui.text("Loading usage…", {
+                  ...SIDEBAR_META,
+                  color: "text-faint",
+                }),
+          ]),
+        )
+        return ui.col(SIDEBAR, children)
       }
 
       const available = balanceValue(snapshot.balance)
       if (snapshot.balance && snapshot.balance.ok && isNum(available)) {
         const tone = toneForBalance(available)
         children.push(
-          ui.row({ w: "full", align: "center", justify: "between", gap: 8 }, [
-            ui.text("Console balance", { size: 12, color: "text-weak" }),
-            ui.text(money(available), { size: 14, weight: "semibold", tabular: true, color: toneColor(tone) }),
-          ]),
+          ui.row(
+            {
+              key: "balance",
+              w: "full",
+              h: 22,
+              px: 8,
+              radius: 6,
+              align: "center",
+              justify: "between",
+              gap: 8,
+              hover: "surface-hover",
+              role: "button",
+              label: "Open Console balance",
+              onPress: view.Handler(openUsage),
+            },
+            [
+              ui.text("Console balance", {
+                ...SIDEBAR_TEXT,
+                color: "text-muted",
+                truncate: true,
+                shrink: true,
+                minW: 0,
+              }),
+              ui.text(money(available), {
+                ...SIDEBAR_TEXT,
+                weight: "semibold",
+                tabular: true,
+                color: toneColor(tone),
+              }),
+            ],
+          ),
         )
       } else if (snapshot.balance && snapshot.balance.error) {
         children.push(
-          ui.text(`Balance: ${shortError(snapshot.balance.error, 60)}`, { size: 11, color: "status-danger", wrap: true }),
+          ui.col({ w: "full", px: 8 }, [
+            ui.text(`Balance: ${shortError(snapshot.balance.error, 60)}`, {
+              ...SIDEBAR_META,
+              color: "status-danger",
+              wrap: true,
+            }),
+          ]),
         )
       }
 
       if (snapshot.usage && snapshot.usage.ok) {
         const windows = orderedWindows(snapshot.usage.windows)
         if (windows.length === 0) {
-          children.push(ui.text("OpenCode Go usage unavailable", { size: 11, color: "status-danger", wrap: true }))
-        } else {
-          children.push(ui.text("OpenCode Go", { size: 12, color: "text-weak" }))
-          for (const window of windows) {
-            const name = WINDOW_NAMES[window.id] ?? window.label ?? String(window.id)
-            const tone = toneForWindow(window)
-            children.push(
-              ui.row({ w: "full", align: "center", justify: "between", gap: 8 }, [
-                ui.text(name, { size: 12, color: "text-weak" }),
-                ui.text(percentText(window), { size: 12, weight: "semibold", tabular: true, color: toneColor(tone) }),
-              ]),
-              ui.progressBar({
-                value: barPercent(window),
-                max: 100,
-                tone,
-                height: 4,
-                label: `Go ${name} usage`,
+          children.push(
+            ui.col({ w: "full", px: 8 }, [
+              ui.text("OpenCode Go usage unavailable", {
+                ...SIDEBAR_META,
+                color: "status-danger",
+                wrap: true,
               }),
-            )
-          }
+            ]),
+          )
+        } else {
+          for (const window of windows) children.push(sidebarWindow(view, window, now))
         }
       } else if (snapshot.usage && snapshot.usage.error) {
         children.push(
-          ui.text(`Go: ${shortError(snapshot.usage.error, 60)}`, { size: 11, color: "status-danger", wrap: true }),
+          ui.col({ w: "full", px: 8 }, [
+            ui.text(`Go: ${shortError(snapshot.usage.error, 60)}`, {
+              ...SIDEBAR_META,
+              color: "status-danger",
+              wrap: true,
+            }),
+          ]),
         )
       }
 
       if (state.error && snapshot.ok !== false) {
-        children.push(ui.text(`Refresh failed: ${shortError(state.error, 60)}`, { size: 11, color: "status-warning", wrap: true }))
+        children.push(
+          ui.col({ w: "full", px: 8 }, [
+            ui.text(`Refresh failed: ${shortError(state.error, 60)}`, {
+              ...SIDEBAR_META,
+              color: "status-warning",
+              wrap: true,
+            }),
+          ]),
+        )
       }
 
-      return ui.col(CARD, children)
+      return ui.col(SIDEBAR, children)
     })
   }
 
@@ -436,7 +581,7 @@ module.exports = plugin.defineWindow((ctx) => {
     for (const window of windows) {
       const name = WINDOW_NAMES[window.id] ?? window.label ?? String(window.id)
       const tone = toneForWindow(window)
-      const reset = window.resetsAt ? `resets in ${countdown(window.resetsAt, now)}` : ""
+      const reset = window.resetsAt ? resetDetail(window.resetsAt, now) : ""
       const amounts =
         isNum(window.usedUsd) && isNum(window.limitUsd)
           ? `${money(window.usedUsd)} of ${money(window.limitUsd)}`
@@ -643,6 +788,17 @@ module.exports = plugin.defineWindow((ctx) => {
       await refreshWithToast()
     },
   })
+
+  if (Theme.Changed && typeof Theme.Changed.Connect === "function") {
+    Theme.Changed.Connect(() => {
+      if (!disposed) bump()
+    })
+  }
+  if (App.LocaleChanged && typeof App.LocaleChanged.Connect === "function") {
+    App.LocaleChanged.Connect(() => {
+      if (!disposed) bump()
+    })
+  }
 
   ctx.Disposing.Connect(() => {
     disposed = true

@@ -240,7 +240,7 @@ export interface FetchSnapshotOptions {
 export async function fetchSnapshot(token: string, options: FetchSnapshotOptions = {}): Promise<UsageSnapshot> {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
   const timeoutMs = options.timeoutMs ?? 15_000
-  const userAgent = options.userAgent ?? "opencode-usage-panel/0.3.0"
+  const userAgent = options.userAgent ?? "opencode-usage-panel/0.4.0"
 
   const [usageResult, goResult, billingResult] = await Promise.all([
     requestJson(USAGE_URL, token, fetchImpl, timeoutMs, userAgent),
