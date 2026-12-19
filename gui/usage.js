@@ -8,7 +8,7 @@
 
 const DEFAULT_CONSOLE_SERVER = "https://opencode.ai/console"
 const INTEGRATIONS = ["opencode", "opencode-go"]
-const USER_AGENT = "opencode-usage-desktop/0.5.5"
+const USER_AGENT = "opencode-usage-desktop/1.0.0"
 const TIMEOUT_SECONDS = 15
 const MICRO_CENTS_PER_USD = 100_000_000
 

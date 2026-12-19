@@ -525,10 +525,10 @@ async function main() {
   const toml = fs.readFileSync(TOML_PATH, "utf8")
   const pkg = JSON.parse(fs.readFileSync(PACKAGE_PATH, "utf8"))
   const usageSource = fs.readFileSync(USAGE_PATH, "utf8")
-  assert.equal(pkg.version, "0.5.5")
+  assert.equal(pkg.version, "1.0.0")
   assert.equal(pkg.license, "MIT")
-  assert.match(toml, /^version = "0\.5\.5"$/m)
-  assert.match(usageSource, /opencode-usage-desktop\/0\.5\.5/)
+  assert.match(toml, /^version = "1\.0\.0"$/m)
+  assert.match(usageSource, /opencode-usage-desktop\/1\.0\.0/)
   assert.match(toml, /^capabilities = \["network"\]$/m)
   assert.ok(!toml.includes("server-rpc"))
 
@@ -547,7 +547,7 @@ async function main() {
   for (const call of harness.state.httpCalls) {
     assert.equal(call.request.method, "GET")
     assert.equal(call.request.headers.authorization, "Bearer active-token")
-    assert.match(call.request.headers["user-agent"], /^opencode-usage-desktop\/0\.5\.5$/)
+    assert.match(call.request.headers["user-agent"], /^opencode-usage-desktop\/1\.0\.0$/)
     assert.equal(call.request.timeout, 15)
     if (call.request.url.endsWith("/zen/go/v1/usage")) {
       assert.equal(call.request.headers["x-opencode-org-id"], "org_test")
