@@ -133,7 +133,13 @@ anywhere else.
 
 ## Development
 
-Requires Node.js 18+ for the test harness.
+OpenCode Desktop loads `gui/init.js` and `gui/usage.js` directly as CommonJS
+JavaScript with its embedded plugin runtime. No Node.js installation, build
+step, or `node_modules` are needed to use the plugin. TypeScript/JSX entry
+files are also supported by OpenCode Desktop's embedded transformer if you
+prefer types during development.
+
+Node.js 26+ is required only for the repository test harness:
 
 ```sh
 npm test      # mock Desktop host + plugin assertions
