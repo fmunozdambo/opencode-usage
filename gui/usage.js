@@ -10,7 +10,7 @@ const USAGE_URL = "https://opencode.ai/zen/go/v1/usage"
 const GO_STATUS_URL = "https://opencode.ai/console/api/go/status"
 const BILLING_URL = "https://opencode.ai/console/api/billing/status"
 const INTEGRATIONS = ["opencode", "opencode-go"]
-const USER_AGENT = "opencode-usage-desktop/0.5.1"
+const USER_AGENT = "opencode-usage-desktop/0.5.2"
 const TIMEOUT_SECONDS = 15
 const MICRO_CENTS_PER_USD = 100_000_000
 

@@ -29,6 +29,11 @@ sign-in from the OpenCode server Desktop uses.
   settings page with a Refresh action.
 - **Commands**: `OpenCode Usage: Open usage & balance` and
   `OpenCode Usage: Refresh usage & balance`.
+- **Native formatting**: amounts, percentages, reset dates, and updated times
+  use OpenCode's interface-language formatting; balance values and percentages
+  use Desktop's animated `ui.metric` digits.
+- **Native icons**: uses OpenCode's built-in `window-analytics`, `refresh`, and
+  chevron icons.
 
 Percentages are the used percentage for each OpenCode Go window.
 
@@ -112,8 +117,7 @@ those `opencode.ai` endpoints.
 - `gui/plugin.toml`: OpenCode Desktop GUI manifest (contract `1.22`,
   capability `network`).
 - `gui/init.js`: Desktop sidebar footer, title bar, panel, Settings page,
-  commands, and theme handling.
+  commands, theme/locale handling, and native icon/metric usage.
 - `gui/usage.js`: credential selection, direct API requests, and response
   parsers.
-- `gui/icons/`: `dollar.svg`; refresh and chevrons use OpenCode’s built-in icons.
 - `package.json` exports `./gui-experimental` → `./gui/plugin.toml`.

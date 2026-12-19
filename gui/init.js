@@ -16,8 +16,8 @@ const { fetchSnapshot, hashKey, selectToken } = require("./usage")
 const WINDOW_ORDER = ["rolling", "weekly", "monthly"]
 const WINDOW_NAMES = { rolling: "5-hour", weekly: "Weekly", monthly: "Monthly" }
 const WINDOW_SHORT = { rolling: "5h", weekly: "wk", monthly: "mo" }
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
+// Native bordered card: `ui.frame` takes its border in layout like CSS border-box.
 const CARD = Object.freeze({
   w: "full",
   pad: 12,
@@ -40,9 +40,29 @@ function isNum(value) {
   return typeof value === "number" && Number.isFinite(value)
 }
 
-function money(value) {
-  if (!isNum(value)) return "—"
-  return `${value < 0 ? "-" : ""}$${Math.abs(value).toFixed(2)}`
+function createFormat(I18n) {
+  return {
+    money(value) {
+      if (!isNum(value)) return "—"
+      return I18n.Number(value, {
+        style: "currency",
+        currency: "USD",
+        maxFraction: 2,
+        localePattern: true,
+      })
+    },
+    percent(value) {
+      const n = Number(value)
+      const used = Number.isFinite(n) ? n : 0
+      return I18n.Number(used / 100, { style: "percent", maxFraction: 0 })
+    },
+    monthDayTime(ms) {
+      return I18n.Date(ms, "monthDayTime")
+    },
+    time(ms) {
+      return I18n.Date(ms, "time")
+    },
+  }
 }
 
 function usedPercent(window) {
@@ -54,8 +74,8 @@ function barPercent(window) {
   return Math.max(0, Math.min(100, usedPercent(window)))
 }
 
-function percentText(window) {
-  return `${Math.round(usedPercent(window))}% used`
+function percentText(window, format) {
+  return `${format.percent(usedPercent(window))} used`
 }
 
 function isLimited(window) {
@@ -123,7 +143,7 @@ function orderedWindows(windows) {
   return out
 }
 
-function closestWindowSummary(snapshot) {
+function closestWindowSummary(snapshot, format) {
   if (!snapshot?.usage?.ok) return null
   const windows = orderedWindows(snapshot.usage.windows)
   if (windows.length === 0) return null
@@ -132,7 +152,7 @@ function closestWindowSummary(snapshot) {
     if (usedPercent(window) > usedPercent(closest)) closest = window
   }
   const short = WINDOW_SHORT[closest.id] ?? closest.label ?? String(closest.id)
-  return { window: closest, text: `${short} ${Math.round(usedPercent(closest))}%` }
+  return { window: closest, text: `${short} ${format.percent(usedPercent(closest))}` }
 }
 
 function balanceValue(balance) {
@@ -155,41 +175,37 @@ function countdown(iso, now) {
   return `${minutes}m`
 }
 
-function resetDetail(iso, now) {
-  const when = formatReset(iso)
+function resetDetail(iso, now, format) {
+  const when = formatReset(iso, format)
   const left = countdown(iso, now)
   if (!when) return ""
   if (!left) return `resets ${when}`
   return left === "now" ? `resets ${when} (now)` : `resets ${when} (in ${left})`
 }
 
-function formatReset(iso) {
+function formatReset(iso, format) {
   const ms = Date.parse(iso)
   if (!Number.isFinite(ms)) return String(iso ?? "")
-  const date = new Date(ms)
-  const hh = String(date.getHours()).padStart(2, "0")
-  const mm = String(date.getMinutes()).padStart(2, "0")
-  return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${hh}:${mm}`
+  return format.monthDayTime(ms)
 }
 
-function formatTime(ms) {
+function formatTime(ms, format) {
   if (!isNum(ms)) return ""
-  const date = new Date(ms)
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+  return format.time(ms)
 }
 
-function compactSummary(snapshot) {
+function compactSummary(snapshot, format) {
   if (!snapshot) return ""
   const parts = []
   if (snapshot.balance && snapshot.balance.ok) {
     const available = balanceValue(snapshot.balance)
-    if (isNum(available)) parts.push(money(available))
+    if (isNum(available)) parts.push(format.money(available))
   }
   if (snapshot.usage && snapshot.usage.ok) {
     for (const window of orderedWindows(snapshot.usage.windows)) {
       if (!window || !window.id) continue
       const short = WINDOW_SHORT[window.id] ?? window.label ?? window.id
-      parts.push(`${short} ${Math.round(usedPercent(window))}%`)
+      parts.push(`${short} ${format.percent(usedPercent(window))}`)
     }
   }
   return parts.join(" · ")
@@ -228,7 +244,9 @@ module.exports = plugin.defineWindow((ctx) => {
   const Toast = ctx.GetService("Toast")
   const Theme = ctx.GetService("Theme")
   const App = ctx.GetService("App")
+  const I18n = ctx.GetService("I18n")
   const Sessions = ctx.GetService("Sessions")
+  const format = createFormat(I18n)
 
   const changed = ctx.CreateSignal()
   const options = ctx.options ?? {}
@@ -250,7 +268,7 @@ module.exports = plugin.defineWindow((ctx) => {
   function presentationVersion() {
     const theme = Theme.Current()
     const dark = typeof Theme.IsDark === "function" ? Theme.IsDark() : theme.scheme === "dark"
-    return `${theme.id}|${theme.scheme}|${dark}|${App.Locale()}`
+    return `${theme.id}|${theme.scheme}|${dark}|${I18n.Locale().id}|${App.Locale()}`
   }
 
   function version() {
@@ -330,7 +348,7 @@ module.exports = plugin.defineWindow((ctx) => {
   async function refreshWithToast() {
     const ok = await load(true)
     const snapshot = state.snapshot
-    const summary = compactSummary(snapshot)
+    const summary = compactSummary(snapshot, format)
     if (ok && snapshot) {
       const failed = snapshot.ok === false
       Toast.Show({
@@ -360,10 +378,14 @@ module.exports = plugin.defineWindow((ctx) => {
     const name = WINDOW_NAMES[window.id] ?? window.label ?? String(window.id)
     const tone = toneForWindow(window)
     const right = [
-      ui.text(percentText(window), {
+      ui.metric({
+        key: `usage-percent-${window.id}`,
+        value: usedPercent(window),
+        text: percentText(window, format),
         ...SIDEBAR_TEXT,
         weight: "medium",
         tabular: true,
+        animate: true,
         color: toneColor(tone),
       }),
     ]
@@ -407,7 +429,7 @@ module.exports = plugin.defineWindow((ctx) => {
       const snapshot = state.snapshot
       const now = Date.now()
       const collapsed = !sidebarExpanded
-      const closest = collapsed ? closestWindowSummary(snapshot) : null
+      const closest = collapsed ? closestWindowSummary(snapshot, format) : null
       const toggleLabel = sidebarExpanded ? "Collapse OpenCode Usage" : "Expand OpenCode Usage"
       const headerToggle = [
         ui.text("OpenCode Usage", {
@@ -422,13 +444,15 @@ module.exports = plugin.defineWindow((ctx) => {
       ]
       if (closest) {
         headerToggle.push(
-          ui.text(closest.text, {
+          ui.metric({
+            key: "closest-usage",
+            value: usedPercent(closest.window),
+            text: closest.text,
             ...SIDEBAR_META,
             weight: "medium",
             tabular: true,
+            animate: true,
             color: toneColor(toneForWindow(closest.window)),
-            noWrap: true,
-            shrink: true,
           }),
         )
       }
@@ -523,10 +547,14 @@ module.exports = plugin.defineWindow((ctx) => {
                 shrink: true,
                 minW: 0,
               }),
-              ui.text(money(available), {
+              ui.metric({
+                key: "balance-amount",
+                value: available,
+                text: format.money(available),
                 ...SIDEBAR_TEXT,
                 weight: "medium",
                 tabular: true,
+                animate: true,
                 color: toneColor(tone),
               }),
             ],
@@ -591,7 +619,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const balance = snapshot.balance
     if (!balance) return null
     if (!balance.ok) {
-      return ui.col(CARD, [
+      return ui.frame(CARD, [
         ui.text("Console balance", { size: 13, weight: "medium", lineHeight: 16, color: "text-weak" }),
         ui.text(shortError(balance.error ?? "Unavailable", 120), { size: 13, color: "status-danger", lineHeight: 16, wrap: true }),
       ])
@@ -601,23 +629,32 @@ module.exports = plugin.defineWindow((ctx) => {
     const header = [
       ui.col({ gap: 2 }, [
         ui.text("Console balance", { size: 12, color: "text-weak" }),
-        ui.text(money(available), { size: 22, weight: "semibold", tabular: true, color: toneColor(tone) }),
+        ui.metric({
+          key: "balance-card-amount",
+          value: available,
+          text: format.money(available),
+          size: 22,
+          weight: "semibold",
+          tabular: true,
+          animate: true,
+          color: toneColor(tone),
+        }),
       ]),
     ]
     if (isNum(balance.creditLimitUsd) && balance.creditLimitUsd > 0) {
-      header.push(ui.badge({ text: `credit limit ${money(balance.creditLimitUsd)}`, variant: "neutral" }))
+      header.push(ui.badge({ text: `credit limit ${format.money(balance.creditLimitUsd)}`, variant: "neutral" }))
     }
     const children = [ui.row({ w: "full", align: "center", justify: "between", gap: 12 }, header)]
     const mode = [balance.billingMode, balance.mode].filter(Boolean).join(" · ")
     if (mode) children.push(ui.text(mode, { size: 12, color: "text-weaker" }))
-    return ui.col(CARD, children)
+    return ui.frame(CARD, children)
   }
 
   function renderGoCard(view, snapshot) {
     const usage = snapshot.usage
     if (!usage) return null
     if (!usage.ok) {
-      return ui.col(CARD, [
+      return ui.frame(CARD, [
         ui.text("OpenCode Go", { size: 13, weight: "medium", lineHeight: 16, color: "text-weak" }),
         ui.text(shortError(usage.error ?? "Unavailable", 120), { size: 13, color: "status-danger", lineHeight: 16, wrap: true }),
       ])
@@ -632,16 +669,26 @@ module.exports = plugin.defineWindow((ctx) => {
     for (const window of windows) {
       const name = WINDOW_NAMES[window.id] ?? window.label ?? String(window.id)
       const tone = toneForWindow(window)
-      const reset = window.resetsAt ? resetDetail(window.resetsAt, now) : ""
+      const reset = window.resetsAt ? resetDetail(window.resetsAt, now, format) : ""
       const amounts =
         isNum(window.usedUsd) && isNum(window.limitUsd)
-          ? `${money(window.usedUsd)} of ${money(window.limitUsd)}`
+          ? `${format.money(window.usedUsd)} of ${format.money(window.limitUsd)}`
           : ""
       const detail = [reset, amounts].filter(Boolean).join(" · ")
       const group = [
         ui.row({ w: "full", align: "center", justify: "between", gap: 8 }, [
           ui.text(name, { size: 13, weight: "medium", lineHeight: 16, color: "text-strong" }),
-          ui.text(percentText(window), { size: 13, weight: "medium", lineHeight: 16, tabular: true, color: toneColor(tone) }),
+          ui.metric({
+            key: `usage-card-percent-${window.id}`,
+            value: usedPercent(window),
+            text: percentText(window, format),
+            size: 13,
+            weight: "medium",
+            lineHeight: 16,
+            tabular: true,
+            animate: true,
+            color: toneColor(tone),
+          }),
         ]),
         ui.progressBar({
           value: barPercent(window),
@@ -658,12 +705,12 @@ module.exports = plugin.defineWindow((ctx) => {
     const plan = snapshot.plan
     if (plan && plan.ok) {
       const parts = []
-      if (plan.termEndsAt) parts.push(`renews ${formatReset(plan.termEndsAt)}`)
+      if (plan.termEndsAt) parts.push(`renews ${formatReset(plan.termEndsAt, format)}`)
       if (typeof plan.useBalance === "boolean") parts.push(`extra usage ${plan.useBalance ? "on" : "off"}`)
       if (parts.length > 0) children.push(ui.text(parts.join(" · "), { size: 12, lineHeight: 16, color: "text-weaker" }))
     }
 
-    return ui.col(CARD, children)
+    return ui.frame(CARD, children)
   }
 
   function renderOverview(view, options) {
@@ -678,7 +725,7 @@ module.exports = plugin.defineWindow((ctx) => {
       const headerActions = []
       if (snapshot && snapshot.fetchedAt) {
         headerActions.push(
-          ui.text(`Updated ${formatTime(snapshot.fetchedAt)}`, { size: 12, color: "text-weaker", tabular: true }),
+          ui.text(`Updated ${formatTime(snapshot.fetchedAt, format)}`, { size: 12, color: "text-weaker", tabular: true }),
         )
       }
       if (showRefresh) {
@@ -713,14 +760,14 @@ module.exports = plugin.defineWindow((ctx) => {
       if (!snapshot) {
         if (state.error) {
           children.push(
-            ui.col(CARD, [
+            ui.frame(CARD, [
               ui.text("Usage unavailable", { size: 13, weight: "semibold", color: "status-danger" }),
               ui.text(shortError(state.error, 240), { size: 12, color: "text-weak", wrap: true }),
             ]),
           )
         } else {
           children.push(
-            ui.col(CARD, [ui.text("Loading usage and balance…", { size: 13, color: "text-weak" })]),
+            ui.frame(CARD, [ui.text("Loading usage and balance…", { size: 13, color: "text-weak" })]),
           )
         }
       } else {
@@ -739,7 +786,7 @@ module.exports = plugin.defineWindow((ctx) => {
         if (goCard) children.push(goCard)
         if (!balanceCard && !goCard && snapshot.error) {
           children.push(
-            ui.col(CARD, [
+            ui.frame(CARD, [
               ui.text(shortError(snapshot.error, 240), { size: 13, color: "status-danger", wrap: true }),
             ]),
           )
@@ -777,12 +824,12 @@ module.exports = plugin.defineWindow((ctx) => {
     id: "summary",
     alwaysInTitlebar: true,
     show: () => {
-      const summary = compactSummary(state.snapshot)
+      const summary = compactSummary(state.snapshot, format)
       if (!summary) return null
       return {
         label: summary,
         title: "OpenCode Usage — open balance and Go usage",
-        icon: "dollar",
+        icon: "window-analytics",
         busy: state.refreshing,
       }
     },
@@ -793,10 +840,10 @@ module.exports = plugin.defineWindow((ctx) => {
     id: "usage",
     title: "Usage & Balance",
     description: "OpenCode Go usage windows and Console credit balance",
-    icon: "dollar",
+    icon: "window-analytics",
     width: 400,
     order: 80,
-    mobile: { title: "Usage", order: 80, kind: "tab", icon: "dollar", cached: true },
+    mobile: { title: "Usage", order: 80, kind: "tab", icon: "window-analytics", cached: true },
     render: (view) => renderOverview(view, { key: "opencode-usage-overview-panel", pad: 16, scroll: true }),
   })
 
@@ -804,7 +851,7 @@ module.exports = plugin.defineWindow((ctx) => {
     id: "opencode-usage",
     title: "OpenCode Usage",
     description: "OpenCode Go usage windows and Console credit balance",
-    icon: "dollar",
+    icon: "window-analytics",
     render: (view) =>
       renderOverview(view, {
         key: "opencode-usage-overview-settings",
@@ -846,6 +893,11 @@ module.exports = plugin.defineWindow((ctx) => {
 
   if (Theme.Changed && typeof Theme.Changed.Connect === "function") {
     Theme.Changed.Connect(() => {
+      if (!disposed) bump()
+    })
+  }
+  if (I18n.Changed && typeof I18n.Changed.Connect === "function") {
+    I18n.Changed.Connect(() => {
       if (!disposed) bump()
     })
   }

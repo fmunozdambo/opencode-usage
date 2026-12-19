@@ -1,7 +1,7 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "opencode-usage"
 name = "OpenCode Usage"
-version = "0.5.1"
+version = "0.5.2"
 contract = "1.22"
 description = "OpenCode Go usage windows and Console credit balance in OpenCode Desktop."
 entry = "init.js"

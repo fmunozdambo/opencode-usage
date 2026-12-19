@@ -1,6 +1,6 @@
 {
   "name": "@fmunozdambo/opencode-usage",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Compact OpenCode Go usage windows and Console balance in OpenCode Desktop",
   "exports": {
     "./gui-experimental": "./gui/plugin.toml"
