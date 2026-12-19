@@ -11,7 +11,7 @@
  */
 const plugin = require("@opencode/plugin")
 const ui = require("@opencode/ui")
-const { fetchSnapshot, hashKey, selectToken } = require("./usage")
+const { fetchSnapshot, hashKey, selectRelevantCredentials, selectToken } = require("./usage")
 
 const WINDOW_ORDER = ["rolling", "weekly", "monthly"]
 const WINDOW_NAMES = { rolling: "5-hour", weekly: "Weekly", monthly: "Monthly" }
@@ -177,15 +177,16 @@ function countdown(iso, now) {
 
 function resetDetail(iso, now, format) {
   const when = formatReset(iso, format)
-  const left = countdown(iso, now)
   if (!when) return ""
+  const left = countdown(iso, now)
   if (!left) return `resets ${when}`
   return left === "now" ? `resets ${when} (now)` : `resets ${when} (in ${left})`
 }
 
 function formatReset(iso, format) {
+  if (typeof iso !== "string") return ""
   const ms = Date.parse(iso)
-  if (!Number.isFinite(ms)) return String(iso ?? "")
+  if (!Number.isFinite(ms)) return ""
   return format.monthDayTime(ms)
 }
 
@@ -250,10 +251,10 @@ module.exports = plugin.defineWindow((ctx) => {
 
   const changed = ctx.CreateSignal()
   const options = ctx.options ?? {}
-  const configured = Number(options.refreshSeconds ?? 60)
-  const refreshSeconds = Number.isFinite(configured) && configured > 0 ? Math.max(15, configured) : 60
+  const configured = options.refreshSeconds === undefined ? 60 : Number(options.refreshSeconds)
+  const refreshSeconds = Number.isFinite(configured) ? Math.max(15, configured) : 60
   const configuredCache = options.cacheSeconds === undefined ? 15 : Number(options.cacheSeconds)
-  const cacheSeconds = Number.isFinite(configuredCache) && configuredCache >= 0 ? configuredCache : 15
+  const cacheSeconds = Number.isFinite(configuredCache) ? Math.max(0, configuredCache) : 15
   const cacheMs = cacheSeconds * 1000
   let sidebarExpanded = options.sidebarCollapsed !== true
 
@@ -298,12 +299,15 @@ module.exports = plugin.defineWindow((ctx) => {
       throw new Error(`Cannot read the OpenCode credential: ${serverFailure(response)}`)
     }
     const body = parseResponseJson(response)
-    const credentials =
+    const rawCredentials =
       body && typeof body === "object" && Array.isArray(body.data)
         ? body.data
         : Array.isArray(body)
           ? body
           : []
+    // `/api/credential` returns every stored integration credential. Drop
+    // unrelated entries immediately so only OpenCode credentials are retained.
+    const credentials = selectRelevantCredentials(rawCredentials)
     const resolved = selectToken(credentials)
     if (!resolved) {
       throw new Error(
@@ -313,14 +317,33 @@ module.exports = plugin.defineWindow((ctx) => {
     return resolved
   }
 
+  async function requestCredentialRefresh() {
+    try {
+      // Resolving usage limits on the server runs the OAuth refresh path and
+      // persists a renewed token; we ignore its body and re-read the credential.
+      const response = await Server.RequestAsync("GET", "/api/experimental/usage/limits", null, { timeout: 20 })
+      return Boolean(response && response.ok)
+    } catch {
+      return false
+    }
+  }
+
   async function fetchUsageSnapshot(force) {
-    const resolved = await resolveCredentialToken()
-    const key = `${resolved.identity}:${hashKey(resolved.token)}`
-    if (!force && cache && cache.key === key && Date.now() - cache.at < cacheMs) {
+    let resolved = await resolveCredentialToken()
+    const keyFor = (value) => `${value.identity}:${hashKey(value.token)}`
+    if (!force && cache && cache.key === keyFor(resolved) && Date.now() - cache.at < cacheMs) {
       return cache.snapshot
     }
-    const snapshot = await fetchSnapshot(Http, resolved.token)
-    if (snapshot.ok) cache = { key, at: Date.now(), snapshot }
+    let snapshot = await fetchSnapshot(Http, resolved)
+    if (snapshot && snapshot.unauthorized) {
+      await requestCredentialRefresh()
+      const retried = await resolveCredentialToken()
+      if (retried.token !== resolved.token || retried.identity !== resolved.identity) {
+        resolved = retried
+        snapshot = await fetchSnapshot(Http, resolved)
+      }
+    }
+    if (snapshot.ok) cache = { key: keyFor(resolved), at: Date.now(), snapshot }
     return snapshot
   }
 
@@ -330,7 +353,7 @@ module.exports = plugin.defineWindow((ctx) => {
     bump()
     try {
       const snapshot = await fetchUsageSnapshot(force)
-      if (disposed || mine !== attempt) return false
+      if (disposed || mine !== attempt) return "superseded"
       state = {
         loading: false,
         refreshing: false,
@@ -338,9 +361,9 @@ module.exports = plugin.defineWindow((ctx) => {
         error: snapshot && snapshot.ok === false ? snapshot.error ?? "Usage unavailable" : undefined,
       }
       bump()
-      return true
+      return "ok"
     } catch (error) {
-      if (disposed || mine !== attempt) return false
+      if (disposed || mine !== attempt) return "superseded"
       state = {
         loading: false,
         refreshing: false,
@@ -348,15 +371,16 @@ module.exports = plugin.defineWindow((ctx) => {
         error: errorText(error),
       }
       bump()
-      return false
+      return "error"
     }
   }
 
   async function refreshWithToast() {
-    const ok = await load(true)
+    const result = await load(true)
+    if (disposed || result === "superseded") return
     const snapshot = state.snapshot
     const summary = compactSummary(snapshot, format)
-    if (ok && snapshot) {
+    if (result === "ok" && snapshot) {
       const failed = snapshot.ok === false
       const partial = []
       if (!failed) {
@@ -410,15 +434,17 @@ module.exports = plugin.defineWindow((ctx) => {
     ]
     if (window.resetsAt) {
       const left = countdown(window.resetsAt, now)
-      right.push(
-        ui.text(left === "now" ? "resets now" : `resets ${left}`, {
-          ...SIDEBAR_META,
-          color: "text-faint",
-          truncate: true,
-          shrink: true,
-          minW: 0,
-        }),
-      )
+      if (left) {
+        right.push(
+          ui.text(left === "now" ? "resets now" : `resets ${left}`, {
+            ...SIDEBAR_META,
+            color: "text-faint",
+            truncate: true,
+            shrink: true,
+            minW: 0,
+          }),
+        )
+      }
     }
     const content = ui.col({ key: window.id, w: "full", px: 8, gap: 2 }, [
       ui.row({ w: "full", align: "center", justify: "between", gap: 6 }, [
@@ -479,7 +505,7 @@ module.exports = plugin.defineWindow((ctx) => {
         ui.icon(sidebarExpanded ? "chevron-down" : "chevron-right", {
           size: 12,
           color: "icon-weaker",
-          hoverGroupColor: "icon-muted",
+          hoverGroupColor: "icon-weak",
         }),
       )
       const children = [
@@ -719,7 +745,10 @@ module.exports = plugin.defineWindow((ctx) => {
     const plan = snapshot.plan
     if (plan && plan.ok) {
       const parts = []
-      if (plan.termEndsAt) parts.push(`renews ${formatReset(plan.termEndsAt, format)}`)
+      if (plan.termEndsAt) {
+        const renews = formatReset(plan.termEndsAt, format)
+        if (renews) parts.push(`renews ${renews}`)
+      }
       if (typeof plan.useBalance === "boolean") parts.push(`extra usage ${plan.useBalance ? "on" : "off"}`)
       if (parts.length > 0) children.push(ui.text(parts.join(" · "), { size: 12, lineHeight: 16, color: "text-weaker" }))
     }
@@ -798,13 +827,6 @@ module.exports = plugin.defineWindow((ctx) => {
         if (balanceCard) children.push(balanceCard)
         const goCard = renderGoCard(view, snapshot)
         if (goCard) children.push(goCard)
-        if (!balanceCard && !goCard && snapshot.error) {
-          children.push(
-            ui.frame(CARD, [
-              ui.text(shortError(snapshot.error, 240), { size: 13, color: "status-danger", wrap: true }),
-            ]),
-          )
-        }
       }
 
       children.push(

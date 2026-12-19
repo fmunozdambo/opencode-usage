@@ -53,8 +53,8 @@ Percentages are the used percentage for each OpenCode Go window.
 - OpenCode Desktop with GUI plugin contract `1.22` (OpenCode `2.6.4` or
   newer).
 - Active OpenCode Console or OpenCode Go sign-in in OpenCode.
-- Outbound HTTPS access from the Desktop machine to `opencode.ai` for the
-  usage and billing endpoints.
+- Outbound HTTPS access from the Desktop machine to the selected Console
+  server (default `opencode.ai`) for the usage and billing endpoints.
 - Approval of the plugin's `network` capability in Desktop.
 
 ## Install
@@ -110,26 +110,45 @@ package entry directly:
 
 ## Privacy & data sources
 
-The plugin makes these read-only calls:
+The plugin makes these read-only calls to the local OpenCode server:
 
-- `GET /api/credential` on the OpenCode server Desktop uses to read the active
-  `opencode` (Console OAuth) or `opencode-go` credential.
-- `https://opencode.ai/zen/go/v1/usage`
-- `https://opencode.ai/console/api/go/status`
-- `https://opencode.ai/console/api/billing/status`
+- `GET /api/credential` to read stored credentials.
+- `GET /api/experimental/usage/limits`, only after a `401`, so OpenCode's
+  server can resolve usage limits (refreshing an expiring OAuth credential)
+  before one retry.
 
-The credential stays in memory and is sent only as a Bearer token to those
-`opencode.ai` endpoints. The plugin collects no telemetry and sends no data
-anywhere else.
+The local `/api/credential` endpoint returns every stored integration
+credential to the plugin. The plugin immediately filters that response to
+`opencode` (Console OAuth) and `opencode-go` entries, then keeps only the
+selected credential's token and metadata in memory. It does not log or persist
+credentials.
+
+For the selected credential, the plugin calls the Console server that issued
+it:
+
+- Usage: `<console-origin>/zen/go/v1/usage`
+- Console status: `<console-server>/api/go/status`
+- Billing: `<console-server>/api/billing/status`
+
+`console-server` defaults to `https://opencode.ai/console`; a legacy
+`https://console.opencode.ai` value is normalized to that default. Custom
+Console servers recorded in the credential's metadata are honored, and the
+Bearer token is sent only to that server/origin. Workspace scoping headers
+(`x-opencode-org-id` for Go usage and `x-org-id` for Console requests) are sent
+from the credential metadata when present.
+
+If the server cannot renew an expired credential, the plugin reports the `401`
+error. It collects no telemetry and sends no data anywhere else.
 
 ## Limitations
 
 - **OpenCode Desktop only.** The TUI and OpenCode Android/iOS apps do not load
   Desktop GUI plugins.
-- Uses OpenCode's experimental GUI plugin API (`contract 1.22`); future
-  OpenCode releases may require a plugin update.
-- Data depends on the read-only `opencode.ai` endpoints above and on the local
-  OpenCode credential endpoint.
+- Uses OpenCode's experimental GUI plugin API (`contract 1.22`) and
+  experimental local usage-limits refresh endpoint; future OpenCode releases
+  may require a plugin update.
+- Usage data depends on the selected Console server and on the credential being
+  valid or refreshable by the local OpenCode server.
 
 ## Development
 
@@ -139,7 +158,9 @@ step, or `node_modules` are needed to use the plugin. TypeScript/JSX entry
 files are also supported by OpenCode Desktop's embedded transformer if you
 prefer types during development.
 
-Node.js 26+ is required only for the repository test harness:
+CI runs the repository test harness on Node.js 26. The tests use standard Node
+APIs and also run on older Node.js releases; Node.js is not needed to use the
+plugin:
 
 ```sh
 npm test      # mock Desktop host + plugin assertions

@@ -63,7 +63,12 @@ function credentialResponse(entries) {
       data: entries || [
         { id: "cred_old", integrationID: "opencode", active: false, value: { type: "oauth", access: "old-token" } },
         { id: "cred_mcp", integrationID: "mcp_x", active: true, value: { type: "key", key: "mcp-token" } },
-        { id: "cred_active", integrationID: "opencode", active: true, value: { type: "oauth", access: "active-token" } },
+        {
+          id: "cred_active",
+          integrationID: "opencode",
+          active: true,
+          value: { type: "oauth", access: "active-token", metadata: { orgID: "org_test" } },
+        },
       ],
     },
     text: "",
@@ -306,8 +311,15 @@ function createHarness(options = {}) {
       RequestAsync(method, path, body, requestOptions) {
         const call = { method, path, body, options: requestOptions, call: state.credentialCalls.length + 1 }
         state.credentialCalls.push(call)
-        if (options.credentialHandler) return Promise.resolve(options.credentialHandler(call))
-        return Promise.resolve(credentialResponse())
+        if (path === "/api/credential") {
+          if (options.credentialHandler) return Promise.resolve(options.credentialHandler(call))
+          return Promise.resolve(credentialResponse())
+        }
+        if (path === "/api/experimental/usage/limits") {
+          if (options.refreshHandler) return Promise.resolve(options.refreshHandler(call))
+          return Promise.resolve({ ok: true, status: 200, json: null, text: "" })
+        }
+        return Promise.resolve({ ok: false, status: 404, json: { message: `unexpected path ${path}` }, text: "" })
       },
       OnEvent(prefix) {
         return {
@@ -513,10 +525,10 @@ async function main() {
   const toml = fs.readFileSync(TOML_PATH, "utf8")
   const pkg = JSON.parse(fs.readFileSync(PACKAGE_PATH, "utf8"))
   const usageSource = fs.readFileSync(USAGE_PATH, "utf8")
-  assert.equal(pkg.version, "0.5.4")
+  assert.equal(pkg.version, "0.5.5")
   assert.equal(pkg.license, "MIT")
-  assert.match(toml, /^version = "0\.5\.4"$/m)
-  assert.match(usageSource, /opencode-usage-desktop\/0\.5\.4/)
+  assert.match(toml, /^version = "0\.5\.5"$/m)
+  assert.match(usageSource, /opencode-usage-desktop\/0\.5\.5/)
   assert.match(toml, /^capabilities = \["network"\]$/m)
   assert.ok(!toml.includes("server-rpc"))
 
@@ -535,8 +547,15 @@ async function main() {
   for (const call of harness.state.httpCalls) {
     assert.equal(call.request.method, "GET")
     assert.equal(call.request.headers.authorization, "Bearer active-token")
-    assert.match(call.request.headers["user-agent"], /^opencode-usage-desktop\/0\.5\.4$/)
+    assert.match(call.request.headers["user-agent"], /^opencode-usage-desktop\/0\.5\.5$/)
     assert.equal(call.request.timeout, 15)
+    if (call.request.url.endsWith("/zen/go/v1/usage")) {
+      assert.equal(call.request.headers["x-opencode-org-id"], "org_test")
+      assert.equal(call.request.headers["x-org-id"], undefined)
+    } else {
+      assert.equal(call.request.headers["x-org-id"], "org_test")
+      assert.equal(call.request.headers["x-opencode-org-id"], undefined)
+    }
   }
 
   const sidebarNode = harness.sidebar()
@@ -818,7 +837,144 @@ async function main() {
   assert.equal(apiKey.state.httpCalls.length, 3)
   assert.equal(apiKey.state.httpCalls[0].request.headers.authorization, "Bearer go-key-token")
 
-  // 6. 401 from one endpoint surfaces unauthorized message.
+  // 6. Custom Console servers and legacy host normalization stay on the credential's server.
+  const customRaw = rawResponses(snapshot)
+  const customCalls = []
+  const custom = createHarness({
+    credentialHandler: () =>
+      credentialResponse([
+        {
+          id: "cred_custom",
+          integrationID: "opencode",
+          active: true,
+          value: {
+            type: "oauth",
+            access: "custom-token",
+            metadata: { server: "https://console.example.test/console", orgID: "org_custom" },
+          },
+        },
+      ]),
+    httpHandler: (call) => {
+      customCalls.push(call)
+      const url = call.request.url
+      if (url === "https://console.example.test/zen/go/v1/usage") {
+        return { ok: true, status: 200, headers: {}, json: customRaw.usage, text: "" }
+      }
+      if (url === "https://console.example.test/console/api/go/status") {
+        return { ok: true, status: 200, headers: {}, json: customRaw.go, text: "" }
+      }
+      if (url === "https://console.example.test/console/api/billing/status") {
+        return { ok: true, status: 200, headers: {}, json: customRaw.billing, text: "" }
+      }
+      throw new Error(`custom server token sent to unexpected URL ${url}`)
+    },
+  })
+  await flush()
+  assert.equal(customCalls.length, 3)
+  assert.ok(customCalls.every((call) => !call.request.url.includes("opencode.ai")))
+  const customUsage = customCalls.find((call) => call.request.url === "https://console.example.test/zen/go/v1/usage")
+  assert.equal(customUsage.request.headers.authorization, "Bearer custom-token")
+  assert.equal(customUsage.request.headers["x-opencode-org-id"], "org_custom")
+  for (const call of customCalls.filter((entry) => entry !== customUsage)) {
+    assert.equal(call.request.headers["x-org-id"], "org_custom")
+  }
+  assert.ok(texts(custom.sidebar()).includes("23% used"))
+
+  const legacy = createHarness({
+    credentialHandler: () =>
+      credentialResponse([
+        {
+          id: "cred_legacy",
+          integrationID: "opencode",
+          active: true,
+          value: {
+            type: "oauth",
+            access: "legacy-token",
+            metadata: { server: "https://console.opencode.ai", orgID: "org_legacy" },
+          },
+        },
+      ]),
+  })
+  await flush()
+  assert.equal(legacy.state.httpCalls.length, 3)
+  assert.deepEqual(
+    legacy.state.httpCalls.map((call) => call.request.url).sort(),
+    [
+      "https://opencode.ai/console/api/billing/status",
+      "https://opencode.ai/console/api/go/status",
+      "https://opencode.ai/zen/go/v1/usage",
+    ],
+  )
+
+  const invalidServer = createHarness({
+    credentialHandler: () =>
+      credentialResponse([
+        {
+          id: "cred_bad",
+          integrationID: "opencode",
+          active: true,
+          value: {
+            type: "oauth",
+            access: "bad-server-token",
+            metadata: { server: "ftp://evil.example", orgID: "org_bad" },
+          },
+        },
+      ]),
+  })
+  await flush()
+  assert.equal(invalidServer.state.httpCalls.length, 0)
+  assert.ok(
+    texts(invalidServer.sidebar()).some((line) => line.includes("Unsupported Console server protocol")),
+    texts(invalidServer.sidebar()).join(" | "),
+  )
+
+  // 6b. A 401 triggers the server refresh path; a renewed token is retried once.
+  let tokenRefreshed = false
+  const retryRaw = rawResponses(snapshot)
+  const retry = createHarness({
+    credentialHandler: () =>
+      credentialResponse([
+        {
+          id: "cred_retry",
+          integrationID: "opencode",
+          active: true,
+          value: {
+            type: "oauth",
+            access: tokenRefreshed ? "fresh-token" : "expired-token",
+            metadata: { orgID: "org_retry" },
+          },
+        },
+      ]),
+    refreshHandler: (call) => {
+      assert.equal(call.path, "/api/experimental/usage/limits")
+      assert.equal(call.options.timeout, 20)
+      tokenRefreshed = true
+      return { ok: true, status: 200, json: null, text: "" }
+    },
+    httpHandler: (call) => {
+      if (call.request.headers.authorization === "Bearer expired-token") {
+        return { ok: false, status: 401, headers: {}, json: { error: "expired" }, text: "" }
+      }
+      assert.equal(call.request.headers.authorization, "Bearer fresh-token")
+      if (call.request.url.endsWith("/zen/go/v1/usage")) return { ok: true, status: 200, headers: {}, json: retryRaw.usage, text: "" }
+      if (call.request.url.endsWith("/console/api/go/status")) return { ok: true, status: 200, headers: {}, json: retryRaw.go, text: "" }
+      return { ok: true, status: 200, headers: {}, json: retryRaw.billing, text: "" }
+    },
+  })
+  await flush()
+  assert.deepEqual(retry.state.credentialCalls.map((call) => call.path), [
+    "/api/credential",
+    "/api/experimental/usage/limits",
+    "/api/credential",
+  ])
+  assert.equal(retry.state.httpCalls.length, 6)
+  assert.ok(retry.state.httpCalls.slice(0, 3).every((call) => call.request.headers.authorization === "Bearer expired-token"))
+  assert.ok(retry.state.httpCalls.slice(3).every((call) => call.request.headers.authorization === "Bearer fresh-token"))
+  const retryText = texts(retry.sidebar())
+  assert.ok(retryText.includes("23% used"), retryText.join(" | "))
+  assert.ok(!retryText.some((line) => line.includes("unauthorized")), retryText.join(" | "))
+
+  // 6c. Usage-only 401 recovers via go/status fallback after the refresh check.
   const unauthorizedRaw = rawResponses(snapshot)
   const unauthorized = createHarness({
     httpHandler: (call) => {
@@ -835,6 +991,46 @@ async function main() {
   // go/status rebuilds the Go windows even when the usage endpoint returns 401.
   assert.ok(texts(unauthorized.sidebar()).includes("24% used"), texts(unauthorized.sidebar()).join(" | "))
   assert.equal(unauthorized.state.httpCalls.length, 3)
+  assert.deepEqual(unauthorized.state.credentialCalls.map((call) => call.path), [
+    "/api/credential",
+    "/api/experimental/usage/limits",
+    "/api/credential",
+  ])
+
+  // 6d. All endpoints returning 401 surface the unauthorized error message.
+  const allUnauthorized = createHarness({
+    httpHandler: () => ({ ok: false, status: 401, headers: {}, json: { error: "bad token" }, text: "" }),
+  })
+  await flush()
+  const allUnauthorizedText = texts(allUnauthorized.panel())
+  assert.ok(
+    allUnauthorizedText.some((line) => line.includes("unauthorized (401): bad token")),
+    allUnauthorizedText.join(" | "),
+  )
+  assert.ok(allUnauthorizedText.includes("Console balance"))
+  assert.ok(allUnauthorizedText.includes("OpenCode Go"))
+  assert.equal(allUnauthorized.state.httpCalls.length, 3)
+
+  // 6e. Invalid reset/renewal dates do not render empty labels.
+  const badDateRaw = rawResponses(snapshot)
+  badDateRaw.usage.usage.rolling.resetsAt = "not-a-date"
+  badDateRaw.go.access.meters.fiveHour.resetsAt = "not-a-date"
+  badDateRaw.go.termEndsAt = "not-a-date"
+  const badDate = createHarness({ raw: badDateRaw })
+  await flush()
+  const badDateText = [...texts(badDate.sidebar()), ...texts(badDate.panel())]
+  assert.ok(!badDateText.some((line) => /^(resets|renews)\s*$/.test(line)), badDateText.join(" | "))
+  assert.ok(!badDateText.some((line) => line.includes("NaN") || line.includes("Invalid Date")), badDateText.join(" | "))
+
+  // 6f. Non-positive config values clamp to the documented minimums.
+  const clamped = createHarness({ pluginOptions: { refreshSeconds: 0, cacheSeconds: -5 } })
+  await flush()
+  assert.equal(clamped.task._state.waits[0].seconds, 15)
+  assert.equal(clamped.state.httpCalls.length, 3)
+  clamped.task._flushWaits()
+  await flush()
+  assert.equal(clamped.state.httpCalls.length, 6)
+  clamped.dispose()
 
   // 7. Periodic poll loop refreshes; cache avoids repeated HTTP calls.
   const pollHarness = createHarness()

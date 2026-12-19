@@ -6,11 +6,9 @@
  * Desktop. The credential stays in memory.
  */
 
-const USAGE_URL = "https://opencode.ai/zen/go/v1/usage"
-const GO_STATUS_URL = "https://opencode.ai/console/api/go/status"
-const BILLING_URL = "https://opencode.ai/console/api/billing/status"
+const DEFAULT_CONSOLE_SERVER = "https://opencode.ai/console"
 const INTEGRATIONS = ["opencode", "opencode-go"]
-const USER_AGENT = "opencode-usage-desktop/0.5.4"
+const USER_AGENT = "opencode-usage-desktop/0.5.5"
 const TIMEOUT_SECONDS = 15
 const MICRO_CENTS_PER_USD = 100_000_000
 
@@ -79,8 +77,23 @@ function parseMaybeJson(text) {
   }
 }
 
-function credentialToken(entry) {
+function credentialObject(entry) {
   let value = entry && typeof entry === "object" ? entry.value : undefined
+  if (typeof value === "string") {
+    const trimmed = value.trim()
+    if (trimmed.length === 0 || !trimmed.startsWith("{")) return null
+    try {
+      value = JSON.parse(trimmed)
+    } catch {
+      return null
+    }
+  }
+  return value && typeof value === "object" ? value : null
+}
+
+function credentialToken(entry) {
+  const raw = entry && typeof entry === "object" ? entry.value : undefined
+  let value = raw
   if (typeof value === "string") {
     const trimmed = value.trim()
     if (trimmed.length === 0) return null
@@ -103,13 +116,47 @@ function credentialToken(entry) {
 }
 
 /**
+ * Normalize the Console server recorded on a credential, matching OpenCode's
+ * ConsoleAccess.server behavior. Credentials default to https://opencode.ai/console.
+ */
+function consoleTarget(metadata) {
+  const configured = metadata && typeof metadata.server === "string" ? metadata.server.trim() : ""
+  let server = configured || DEFAULT_CONSOLE_SERVER
+  server = server.replace(/^https:\/\/console\.opencode\.ai(?=\/|$)/i, DEFAULT_CONSOLE_SERVER)
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(server)
+  if (scheme && !/^https?$/i.test(scheme[1])) {
+    throw new Error("Unsupported Console server protocol in credential")
+  }
+  const match = /^(https?):\/\/([^/?#@\s]+)(\/[^?#\s]*)?$/i.exec(server)
+  if (!match) throw new Error("Invalid Console server URL in credential")
+  const protocol = match[1].toLowerCase()
+  const authority = match[2]
+  const path = match[3] ? match[3].replace(/\/+$/, "") : ""
+  const origin = `${protocol}://${authority}`
+  const normalized = `${origin}${path}`
+  return {
+    server: normalized,
+    origin,
+    usageUrl: `${origin}/zen/go/v1/usage`,
+    goStatusUrl: `${normalized}/api/go/status`,
+    billingUrl: `${normalized}/api/billing/status`,
+  }
+}
+
+/** Keep only OpenCode Console and OpenCode Go credential entries. */
+function selectRelevantCredentials(credentials) {
+  const list = Array.isArray(credentials) ? credentials : []
+  return list.filter((entry) => entry && INTEGRATIONS.includes(entry.integrationID))
+}
+
+/**
  * Pick the active Console OAuth credential, falling back to an OpenCode Go key.
  * `credentials` is the `data` array from `GET /api/credential`.
  */
 function selectToken(credentials) {
-  const list = Array.isArray(credentials) ? credentials : []
+  const list = selectRelevantCredentials(credentials)
   for (const integrationID of INTEGRATIONS) {
-    const candidates = list.filter((entry) => entry && entry.integrationID === integrationID)
+    const candidates = list.filter((entry) => entry.integrationID === integrationID)
     if (candidates.length === 0) continue
     const active =
       candidates.find((entry) => entry.active === true) ??
@@ -117,11 +164,21 @@ function selectToken(credentials) {
     if (!active) continue
     const token = credentialToken(active)
     if (!token) continue
+    const value = credentialObject(active)
+    const metadata = value && value.metadata && typeof value.metadata === "object" ? value.metadata : {}
+    const target = consoleTarget(metadata)
+    const orgID = typeof metadata.orgID === "string" && metadata.orgID.trim().length > 0 ? metadata.orgID.trim() : undefined
     const connectionID = active.id ?? "active"
     return {
       token,
       source: integrationID,
-      identity: `${integrationID}:${connectionID}`,
+      identity: `${integrationID}:${connectionID}:${target.server}:${orgID ?? ""}`,
+      server: target.server,
+      origin: target.origin,
+      usageUrl: target.usageUrl,
+      goStatusUrl: target.goStatusUrl,
+      billingUrl: target.billingUrl,
+      orgID,
     }
   }
   return null
@@ -136,7 +193,7 @@ function hashKey(value) {
   return (hash >>> 0).toString(36)
 }
 
-async function requestJson(Http, url, token) {
+async function requestJson(Http, url, token, extraHeaders) {
   let response
   try {
     response = await Http.FetchAsync({
@@ -146,6 +203,7 @@ async function requestJson(Http, url, token) {
         accept: "application/json",
         authorization: `Bearer ${token}`,
         "user-agent": USER_AGENT,
+        ...(extraHeaders || {}),
       },
       timeout: TIMEOUT_SECONDS,
     })
@@ -251,11 +309,13 @@ function parseBalance(result) {
   return balance
 }
 
-async function fetchSnapshot(Http, token) {
+async function fetchSnapshot(Http, credential) {
+  const consoleHeaders = credential.orgID ? { "x-org-id": credential.orgID } : undefined
+  const usageHeaders = credential.orgID ? { "x-opencode-org-id": credential.orgID } : undefined
   const [usageResult, goResult, billingResult] = await Promise.all([
-    requestJson(Http, USAGE_URL, token),
-    requestJson(Http, GO_STATUS_URL, token),
-    requestJson(Http, BILLING_URL, token),
+    requestJson(Http, credential.usageUrl, credential.token, usageHeaders),
+    requestJson(Http, credential.goStatusUrl, credential.token, consoleHeaders),
+    requestJson(Http, credential.billingUrl, credential.token, consoleHeaders),
   ])
 
   let usage = parseUsage(usageResult.body)
@@ -309,6 +369,7 @@ async function fetchSnapshot(Http, token) {
   return {
     ok,
     fetchedAt: Date.now(),
+    unauthorized: [usageResult, goResult, billingResult].some((result) => !result.ok && result.status === 401),
     ...(ok ? {} : { error: errors.join(" · ") || "usage unavailable" }),
     usage,
     balance,
@@ -317,8 +378,11 @@ async function fetchSnapshot(Http, token) {
 }
 
 module.exports = {
+  DEFAULT_CONSOLE_SERVER,
+  consoleTarget,
   fetchSnapshot,
   hashKey,
   isNum,
+  selectRelevantCredentials,
   selectToken,
 }
