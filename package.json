@@ -14,7 +14,8 @@
   "files": [
     "gui",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "docs"
   ],
   "keywords": [
     "opencode",

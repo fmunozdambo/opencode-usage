@@ -10,6 +10,8 @@ used-percentage progress bars.
 The plugin runs in Desktop and reads the active OpenCode Console or OpenCode Go
 sign-in from the OpenCode server Desktop uses.
 
+![OpenCode Usage panel and sidebar footer in OpenCode Desktop](docs/screenshot-desktop.png)
+
 ## Features
 
 ### OpenCode Desktop
@@ -39,6 +41,12 @@ sign-in from the OpenCode server Desktop uses.
   built-in `refresh` and chevron icons elsewhere.
 
 Percentages are the used percentage for each OpenCode Go window.
+
+### Sidebar states
+
+| Expanded | Collapsed |
+| --- | --- |
+| ![Expanded OpenCode Usage sidebar footer](docs/screenshot-sidebar-expanded.png) | ![Collapsed OpenCode Usage sidebar summary](docs/screenshot-sidebar-collapsed.png) |
 
 ## Requirements
 
@@ -144,6 +152,7 @@ Package layout:
   Settings page.
 - `test/gui.test.cjs`: mock-host tests with fixture data in
   `test/fixtures/`.
+- `docs/`: anonymized README screenshots.
 - `package.json` exports `./gui-experimental` → `./gui/plugin.toml`.
 
 ## License
