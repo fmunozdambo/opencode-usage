@@ -1,16 +1,12 @@
 {
   "name": "@fmunozdambo/opencode-usage",
-  "version": "0.4.0",
-  "description": "Compact OpenCode Go usage windows and Console balance in the OpenCode TUI and Desktop",
-  "type": "module",
+  "version": "0.5.0",
+  "description": "Compact OpenCode Go usage windows and Console balance in OpenCode Desktop (GUI-only)",
   "exports": {
-    ".": "./src/index.ts",
-    "./tui": "./src/tui.mjs",
-    "./rpc": "./src/rpc.ts",
     "./gui-experimental": "./gui/plugin.toml"
   },
-  "files": ["src", "gui", "README.md"],
-  "keywords": ["opencode", "opencode-plugin", "usage", "opencode-go", "console"],
+  "files": ["gui", "README.md"],
+  "keywords": ["opencode", "opencode-plugin", "opencode-desktop", "usage", "opencode-go", "console"],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fmunozdambo/opencode-usage.git"

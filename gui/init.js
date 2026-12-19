@@ -2,16 +2,18 @@
  * OpenCode Desktop GUI part: OpenCode Go usage windows and Console credit
  * balance.
  *
- * Values come from the server part over the `opencode-usage` RPC, so the
- * credential stays on the server. The sidebar uses OpenCode's native chrome
- * tokens, sizing, and row rhythm; it shows the compact 5-hour, weekly, and
- * monthly Go usage bars with reset countdowns plus the Console balance. The
- * title bar, panel, and Settings page show the fuller breakdown.
+ * GUI-only: reads the active Console / OpenCode Go credential from the
+ * connected OpenCode server and calls the read-only usage and billing
+ * endpoints directly from Desktop. No server plugin or RPC is needed. The
+ * sidebar uses OpenCode's native chrome tokens, sizing, and row rhythm; it
+ * shows the compact 5-hour, weekly, and monthly Go usage bars with reset
+ * countdowns plus the Console balance. The title bar, panel, and Settings
+ * page show the fuller breakdown.
  */
 const plugin = require("@opencode/plugin")
 const ui = require("@opencode/ui")
+const { fetchSnapshot, hashKey, selectToken } = require("./usage")
 
-const RPC_ID = "opencode-usage"
 const WINDOW_ORDER = ["rolling", "weekly", "monthly"]
 const WINDOW_NAMES = { rolling: "5-hour", weekly: "Weekly", monthly: "Monthly" }
 const WINDOW_SHORT = { rolling: "5h", weekly: "wk", monthly: "mo" }
@@ -61,9 +63,14 @@ function isLimited(window) {
   return usedPercent(window) >= 100 || status === "rate-limited" || status === "limit_reached"
 }
 
+// Usage colors relative to 100%: neutral under 80, orange high at 80+,
+// red critical at 95+ (or once the window is rate-limited).
+const HIGH_PERCENT = 80
+const CRITICAL_PERCENT = 95
+
 function toneForWindow(window) {
-  if (isLimited(window)) return "danger"
-  if (usedPercent(window) >= 80) return "warning"
+  if (isLimited(window) || usedPercent(window) >= CRITICAL_PERCENT) return "danger"
+  if (usedPercent(window) >= HIGH_PERCENT) return "warning"
   return "neutral"
 }
 
@@ -114,6 +121,18 @@ function orderedWindows(windows) {
     if (item && WINDOW_ORDER.indexOf(item.id) === -1) out.push(item)
   }
   return out
+}
+
+function closestWindowSummary(snapshot) {
+  if (!snapshot?.usage?.ok) return null
+  const windows = orderedWindows(snapshot.usage.windows)
+  if (windows.length === 0) return null
+  let closest = windows[0]
+  for (const window of windows.slice(1)) {
+    if (usedPercent(window) > usedPercent(closest)) closest = window
+  }
+  const short = WINDOW_SHORT[closest.id] ?? closest.label ?? String(closest.id)
+  return { window: closest, text: `${short} ${Math.round(usedPercent(closest))}%` }
 }
 
 function balanceValue(balance) {
@@ -176,38 +195,35 @@ function compactSummary(snapshot) {
   return parts.join(" · ")
 }
 
-function unwrapRpc(value) {
-  let current = value
-  for (let depth = 0; depth < 3; depth += 1) {
-    if (!current || typeof current !== "object") return current
-    if ("output" in current) {
-      current = current.output
-      continue
-    }
-    if (current.data && typeof current.data === "object" && "output" in current.data) {
-      current = current.data.output
-      continue
-    }
-    return current
-  }
-  return current
-}
-
-function rpcFailure(response) {
-  const body = response.json
+function serverFailure(response) {
+  const body = response && response.json
   if (body && typeof body === "object") {
     if (typeof body.message === "string" && body.message.length > 0) return body.message
+    if (typeof body.error === "string" && body.error.length > 0) return body.error
     if (typeof body.type === "string" && body.type.length > 0) return body.type
   }
-  if (typeof response.error === "string" && response.error.length > 0) return response.error
-  const text = typeof response.text === "string" ? response.text.trim() : ""
+  if (response && typeof response.error === "string" && response.error.length > 0) return response.error
+  const text = response && typeof response.text === "string" ? response.text.trim() : ""
   if (text.length > 0) return text.slice(0, 200)
-  return `RPC failed (${response.status})`
+  return `server request failed (${response && response.status ? response.status : "no response"})`
+}
+
+function parseResponseJson(response) {
+  if (!response) return undefined
+  if (response.json !== undefined) return response.json
+  if (typeof response.text === "string" && response.text.trim().length > 0) {
+    try {
+      return JSON.parse(response.text)
+    } catch {
+      return undefined
+    }
+  }
+  return undefined
 }
 
 module.exports = plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server")
-  const Servers = ctx.GetService("Servers")
+  const Http = ctx.GetService("Http")
   const Layout = ctx.GetService("Layout")
   const Toast = ctx.GetService("Toast")
   const Theme = ctx.GetService("Theme")
@@ -218,11 +234,15 @@ module.exports = plugin.defineWindow((ctx) => {
   const options = ctx.options ?? {}
   const configured = Number(options.refreshSeconds ?? 60)
   const refreshSeconds = Number.isFinite(configured) && configured > 0 ? Math.max(15, configured) : 60
+  const configuredCache = options.cacheSeconds === undefined ? 15 : Number(options.cacheSeconds)
+  const cacheSeconds = Number.isFinite(configuredCache) && configuredCache >= 0 ? configuredCache : 15
+  const cacheMs = cacheSeconds * 1000
   let sidebarExpanded = options.sidebarCollapsed !== true
 
   let state = { loading: true, refreshing: false, snapshot: undefined, error: undefined }
   let disposed = false
   let attempt = 0
+  let cache
   let titlebarContribution
   let pollTask
   let eventTask
@@ -242,30 +262,41 @@ module.exports = plugin.defineWindow((ctx) => {
     if (titlebarContribution) titlebarContribution.Refresh()
   }
 
-  async function rpcCall(method, input) {
-    const targets = []
-    const current = Servers.Current()
-    if (current) targets.push({ server: current })
-    if (!targets.some((item) => item.server === "local")) targets.push({ server: "local" })
-
-    let lastError = "usage RPC unavailable"
-    for (const target of targets) {
-      let response
-      try {
-        response = await Server.RpcAsync(RPC_ID, method, input, target)
-      } catch (error) {
-        lastError = errorText(error)
-        continue
-      }
-      if (response.ok) {
-        const value = unwrapRpc(response.json)
-        if (value && typeof value === "object") return value
-        throw new Error("usage RPC returned no result")
-      }
-      lastError = rpcFailure(response)
-      if (response.status !== 404) break
+  async function resolveCredentialToken() {
+    let response
+    try {
+      response = await Server.RequestAsync("GET", "/api/credential", null, { timeout: 15 })
+    } catch (error) {
+      throw new Error(`Cannot read the OpenCode credential: ${errorText(error)}`)
     }
-    throw new Error(lastError)
+    if (!response || !response.ok) {
+      throw new Error(`Cannot read the OpenCode credential: ${serverFailure(response)}`)
+    }
+    const body = parseResponseJson(response)
+    const credentials =
+      body && typeof body === "object" && Array.isArray(body.data)
+        ? body.data
+        : Array.isArray(body)
+          ? body
+          : []
+    const resolved = selectToken(credentials)
+    if (!resolved) {
+      throw new Error(
+        "No OpenCode Console or OpenCode Go credential found. Sign in to OpenCode Console on the connected server.",
+      )
+    }
+    return resolved
+  }
+
+  async function fetchUsageSnapshot(force) {
+    const resolved = await resolveCredentialToken()
+    const key = `${resolved.identity}:${hashKey(resolved.token)}`
+    if (!force && cache && cache.key === key && Date.now() - cache.at < cacheMs) {
+      return cache.snapshot
+    }
+    const snapshot = await fetchSnapshot(Http, resolved.token)
+    if (snapshot.ok) cache = { key, at: Date.now(), snapshot }
+    return snapshot
   }
 
   async function load(force) {
@@ -273,7 +304,7 @@ module.exports = plugin.defineWindow((ctx) => {
     state = { snapshot: state.snapshot, loading: !state.snapshot, refreshing: force, error: state.error }
     bump()
     try {
-      const snapshot = await rpcCall(force ? "refresh" : "usage", {})
+      const snapshot = await fetchUsageSnapshot(force)
       if (disposed || mine !== attempt) return false
       state = {
         loading: false,
@@ -375,7 +406,37 @@ module.exports = plugin.defineWindow((ctx) => {
     return view.Memo("opencode-usage-sidebar", `${version()}|${sidebarExpanded ? "open" : "closed"}`, () => {
       const snapshot = state.snapshot
       const now = Date.now()
+      const collapsed = !sidebarExpanded
+      const closest = collapsed ? closestWindowSummary(snapshot) : null
       const toggleLabel = sidebarExpanded ? "Collapse OpenCode Usage" : "Expand OpenCode Usage"
+      const headerToggle = [
+        ui.text("OpenCode Usage", {
+          ...SIDEBAR_HEAD,
+          color: "text-faint",
+          truncate: true,
+          shrink: true,
+          minW: 0,
+          ...(closest ? { grow: 1 } : {}),
+        }),
+      ]
+      if (closest) {
+        headerToggle.push(
+          ui.text(closest.text, {
+            ...SIDEBAR_META,
+            weight: "medium",
+            tabular: true,
+            color: toneColor(toneForWindow(closest.window)),
+            noWrap: true,
+            shrink: true,
+          }),
+        )
+      }
+      headerToggle.push(
+        ui.icon(sidebarExpanded ? "chevron-down" : "chevron-right", {
+          size: 12,
+          color: "icon-weaker",
+        }),
+      )
       const children = [
         ui.row({ w: "full", h: 24, align: "center", gap: 2, pr: 2 }, [
           ui.row(
@@ -397,19 +458,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 bump()
               }),
             },
-            [
-              ui.text("OpenCode Usage", {
-                ...SIDEBAR_HEAD,
-                color: "text-faint",
-                truncate: true,
-                shrink: true,
-                minW: 0,
-              }),
-              ui.icon(sidebarExpanded ? "chevron-down" : "chevron-right", {
-                size: 12,
-                color: "icon-weaker",
-              }),
-            ],
+            headerToggle,
           ),
           ui.iconButton({
             key: "refresh",
@@ -695,11 +744,14 @@ module.exports = plugin.defineWindow((ctx) => {
       }
 
       children.push(
-        ui.text("Reads the active OpenCode Console sign-in on the local server. Nothing is stored by this plugin.", {
-          size: 11,
-          color: "text-weaker",
-          wrap: true,
-        }),
+        ui.text(
+          "Reads the active OpenCode Console sign-in from the connected OpenCode server and requests usage and billing directly from Desktop. Nothing is stored by this plugin.",
+          {
+            size: 11,
+            color: "text-weaker",
+            wrap: true,
+          },
+        ),
       )
 
       const container = { w: "full", pad, gap: 12 }
@@ -713,7 +765,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   ctx.AddSlot({
     id: "sidebar-usage",
-    at: "sidebar.section",
+    at: "sidebar.footer",
     order: 60,
     render: (view) => renderSidebar(view),
   })

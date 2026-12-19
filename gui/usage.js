@@ -1,90 +1,36 @@
-export interface WindowInfo {
-  id: string
-  label: string
-  percent: number
-  status: string
-  resetsAt?: string
-  limitUsd?: number
-  usedUsd?: number
-  remainingUsd?: number
-}
+/**
+ * GUI-only data layer for OpenCode Usage.
+ *
+ * Reads the active Console / OpenCode Go credential from the connected
+ * OpenCode server and calls the read-only usage and billing endpoints from
+ * Desktop. The credential stays in memory and is never stored by the plugin.
+ */
 
-export interface UsageInfo {
-  ok: boolean
-  error?: string
-  windows: WindowInfo[]
-}
-
-export interface BalanceInfo {
-  ok: boolean
-  error?: string
-  availableUsd?: number
-  balanceUsd?: number
-  creditLimitUsd?: number
-  billingMode?: string
-  mode?: string
-}
-
-export interface PlanInfo {
-  ok: boolean
-  error?: string
-  termEndsAt?: string
-  useBalance?: boolean
-  cancelAtPeriodEnd?: boolean
-  resumability?: string
-  product?: string
-  renewalProduct?: string
-  currency?: string
-}
-
-export interface UsageSnapshot {
-  ok: boolean
-  fetchedAt: number
-  error?: string
-  usage: UsageInfo
-  balance: BalanceInfo
-  plan: PlanInfo
-}
-
-export const USAGE_URL = "https://opencode.ai/zen/go/v1/usage"
-export const GO_STATUS_URL = "https://opencode.ai/console/api/go/status"
-export const BILLING_URL = "https://opencode.ai/console/api/billing/status"
-
+const USAGE_URL = "https://opencode.ai/zen/go/v1/usage"
+const GO_STATUS_URL = "https://opencode.ai/console/api/go/status"
+const BILLING_URL = "https://opencode.ai/console/api/billing/status"
+const INTEGRATIONS = ["opencode", "opencode-go"]
+const USER_AGENT = "opencode-usage-desktop/0.5.0"
+const TIMEOUT_SECONDS = 15
 const MICRO_CENTS_PER_USD = 100_000_000
 
 const WINDOWS = [
   { id: "rolling", label: "5h", meter: "fiveHour" },
   { id: "weekly", label: "wk", meter: "week" },
   { id: "monthly", label: "mo", meter: "month" },
-] as const
+]
 
-interface JsonResult {
-  ok: boolean
-  status?: number
-  body?: unknown
-  error?: string
+function isNum(value) {
+  return typeof value === "number" && Number.isFinite(value)
 }
 
-function messageOf(body: unknown): string | undefined {
-  const error = (body as { error?: unknown } | undefined)?.error
-  if (typeof error === "string") return error
-  if (error && typeof error === "object") {
-    const detail = error as { message?: unknown; type?: unknown; code?: unknown }
-    if (typeof detail.message === "string") return detail.message
-    if (typeof detail.type === "string") return detail.type
-    if (typeof detail.code === "string") return detail.code
-  }
-  if (typeof body === "string" && body.trim().length > 0) return body.trim().slice(0, 160)
-  return undefined
-}
-
-export function errorMessage(error: unknown): string {
+function errorMessage(error) {
   if (error instanceof Error) {
     return error.name === "AbortError" || error.name === "TimeoutError" ? "request timed out" : error.message
   }
   if (typeof error === "string") return error
   if (error && typeof error === "object") {
-    const detail = error as { message?: unknown; type?: unknown }
+    const detail = error
     if (typeof detail.message === "string" && detail.message.length > 0) {
       return typeof detail.type === "string" && detail.type.length > 0
         ? `${detail.type}: ${detail.message}`
@@ -100,65 +46,146 @@ export function errorMessage(error: unknown): string {
   return String(error)
 }
 
-function parseUsd(value: unknown): number | undefined {
+function messageOf(body) {
+  const error = body && typeof body === "object" ? body.error : undefined
+  if (typeof error === "string") return error
+  if (error && typeof error === "object") {
+    if (typeof error.message === "string") return error.message
+    if (typeof error.type === "string") return error.type
+    if (typeof error.code === "string") return error.code
+  }
+  if (body && typeof body === "object") {
+    if (typeof body.message === "string") return body.message
+    if (typeof body.type === "string") return body.type
+    if (typeof body.error === "string") return body.error
+  }
+  if (typeof body === "string" && body.trim().length > 0) return body.trim().slice(0, 160)
+  return undefined
+}
+
+function parseUsd(value) {
   if (value === undefined || value === null || value === "") return undefined
   const parsed = Number(value)
   if (!Number.isFinite(parsed)) return undefined
   return parsed / MICRO_CENTS_PER_USD
 }
 
-async function requestJson(
-  url: string,
-  token: string,
-  fetchImpl: typeof fetch,
-  timeoutMs: number,
-  userAgent: string,
-): Promise<JsonResult> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
+function parseMaybeJson(text) {
+  if (typeof text !== "string" || text.trim().length === 0) return undefined
   try {
-    const response = await fetchImpl(url, {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+function credentialToken(entry) {
+  let value = entry && typeof entry === "object" ? entry.value : undefined
+  if (typeof value === "string") {
+    const trimmed = value.trim()
+    if (trimmed.length === 0) return null
+    if (trimmed.startsWith("{")) {
+      try {
+        value = JSON.parse(trimmed)
+      } catch {
+        return trimmed
+      }
+    } else {
+      return trimmed
+    }
+  }
+  if (!value || typeof value !== "object") return null
+  const preferred = value.type === "oauth" ? ["access", "token"] : value.type === "key" ? ["key", "token"] : []
+  for (const key of [...preferred, "access", "key", "token", "apiKey", "access_token"]) {
+    if (typeof value[key] === "string" && value[key].trim().length > 0) return value[key].trim()
+  }
+  return null
+}
+
+/**
+ * Pick the active Console OAuth credential, falling back to an OpenCode Go key.
+ * `credentials` is the `data` array from `GET /api/credential`.
+ */
+function selectToken(credentials) {
+  const list = Array.isArray(credentials) ? credentials : []
+  for (const integrationID of INTEGRATIONS) {
+    const candidates = list.filter((entry) => entry && entry.integrationID === integrationID)
+    if (candidates.length === 0) continue
+    const active =
+      candidates.find((entry) => entry.active === true) ??
+      (candidates.every((entry) => typeof entry.active !== "boolean") ? candidates[0] : undefined)
+    if (!active) continue
+    const token = credentialToken(active)
+    if (!token) continue
+    const connectionID = active.id ?? "active"
+    return {
+      token,
+      source: integrationID,
+      identity: `${integrationID}:${connectionID}`,
+    }
+  }
+  return null
+}
+
+function hashKey(value) {
+  let hash = 2166136261
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(36)
+}
+
+async function requestJson(Http, url, token) {
+  let response
+  try {
+    response = await Http.FetchAsync({
+      url,
       method: "GET",
       headers: {
         accept: "application/json",
         authorization: `Bearer ${token}`,
-        "user-agent": userAgent,
+        "user-agent": USER_AGENT,
       },
-      signal: controller.signal,
+      timeout: TIMEOUT_SECONDS,
     })
-    const text = await response.text()
-    let body: unknown
-    try {
-      body = text ? JSON.parse(text) : {}
-    } catch {
-      body = undefined
-    }
-    if (!response.ok) {
-      const reason = messageOf(body) ?? `HTTP ${response.status}`
-      return {
-        ok: false,
-        status: response.status,
-        body,
-        error: response.status === 401 ? `unauthorized (401): ${reason} (missing or expired credential)` : reason,
-      }
-    }
-    if (body === undefined) return { ok: false, status: response.status, error: `non-JSON response (HTTP ${response.status})` }
-    return { ok: true, status: response.status, body }
   } catch (error) {
     return { ok: false, error: errorMessage(error) }
-  } finally {
-    clearTimeout(timer)
   }
+  if (!response || typeof response !== "object") {
+    return { ok: false, error: "empty response from server" }
+  }
+  const body = response.json !== undefined ? response.json : parseMaybeJson(response.text)
+  if (!response.ok) {
+    const reason = messageOf(body) ?? (response.status ? `HTTP ${response.status}` : response.error) ?? "request failed"
+    return {
+      ok: false,
+      status: response.status,
+      body,
+      error:
+        response.status === 401
+          ? `unauthorized (401): ${reason} (missing or expired credential)`
+          : reason,
+    }
+  }
+  if (body === undefined) {
+    return {
+      ok: false,
+      status: response.status,
+      error: `non-JSON response${response.status ? ` (HTTP ${response.status})` : ""}`,
+    }
+  }
+  return { ok: true, status: response.status, body }
 }
 
-function parseUsage(body: unknown): UsageInfo {
-  const usage = (body as { usage?: Record<string, unknown> } | undefined)?.usage
+function parseUsage(body) {
+  const usage = body && typeof body === "object" ? body.usage : undefined
   if (!usage || typeof usage !== "object") {
     return { ok: false, error: messageOf(body) ?? "unexpected response from the usage endpoint", windows: [] }
   }
-  const windows: WindowInfo[] = []
+  const windows = []
   for (const item of WINDOWS) {
-    const raw = usage[item.id] as { status?: unknown; percent?: unknown; resetsAt?: unknown } | undefined
+    const raw = usage[item.id]
     if (!raw || typeof raw !== "object") continue
     const percent = Number(raw.percent)
     windows.push({
@@ -173,19 +200,12 @@ function parseUsage(body: unknown): UsageInfo {
   return { ok: true, windows }
 }
 
-interface ParsedGoStatus {
-  ok: boolean
-  error?: string
-  plan: PlanInfo
-  meters: Record<string, { limitUsd: number; usedUsd: number; remainingUsd: number; resetsAt?: string }>
-}
-
-function parseGoStatus(result: JsonResult): ParsedGoStatus {
+function parseGoStatus(result) {
   if (!result.ok) {
     return { ok: false, error: result.error, plan: { ok: false, error: result.error }, meters: {} }
   }
-  const body = (result.body ?? {}) as Record<string, unknown>
-  const plan: PlanInfo = { ok: true }
+  const body = result.body ?? {}
+  const plan = { ok: true }
   if (typeof body.termEndsAt === "string") plan.termEndsAt = body.termEndsAt
   if (typeof body.useBalance === "boolean") plan.useBalance = body.useBalance
   if (typeof body.cancelAtPeriodEnd === "boolean") plan.cancelAtPeriodEnd = body.cancelAtPeriodEnd
@@ -194,11 +214,11 @@ function parseGoStatus(result: JsonResult): ParsedGoStatus {
   if (typeof body.renewalProduct === "string") plan.renewalProduct = body.renewalProduct
   if (typeof body.renewalCurrency === "string") plan.currency = body.renewalCurrency.toUpperCase()
 
-  const meters: ParsedGoStatus["meters"] = {}
-  const access = (body.access ?? {}) as { meters?: Record<string, unknown> }
-  const rawMeters = access.meters ?? {}
+  const meters = {}
+  const access = body.access && typeof body.access === "object" ? body.access : {}
+  const rawMeters = access.meters && typeof access.meters === "object" ? access.meters : {}
   for (const item of WINDOWS) {
-    const meter = rawMeters[item.meter] as Record<string, unknown> | undefined
+    const meter = rawMeters[item.meter]
     if (!meter || typeof meter !== "object") continue
     const limitUsd = parseUsd(meter.limitMicroCents)
     const usedUsd = parseUsd(meter.usedMicroCents)
@@ -213,15 +233,15 @@ function parseGoStatus(result: JsonResult): ParsedGoStatus {
   return { ok: true, plan, meters }
 }
 
-function parseBalance(result: JsonResult): BalanceInfo {
+function parseBalance(result) {
   if (!result.ok) return { ok: false, error: result.error }
-  const body = (result.body ?? {}) as Record<string, unknown>
+  const body = result.body ?? {}
   const availableUsd = parseUsd(body.availableMicroCents)
   const balanceUsd = parseUsd(body.balanceMicroCents)
   if (availableUsd === undefined && balanceUsd === undefined) {
     return { ok: false, error: "billing response had no balance" }
   }
-  const balance: BalanceInfo = { ok: true }
+  const balance = { ok: true }
   if (availableUsd !== undefined) balance.availableUsd = availableUsd
   if (balanceUsd !== undefined) balance.balanceUsd = balanceUsd
   const creditLimitUsd = parseUsd(body.creditLimitMicroCents)
@@ -231,21 +251,11 @@ function parseBalance(result: JsonResult): BalanceInfo {
   return balance
 }
 
-export interface FetchSnapshotOptions {
-  fetchImpl?: typeof fetch
-  timeoutMs?: number
-  userAgent?: string
-}
-
-export async function fetchSnapshot(token: string, options: FetchSnapshotOptions = {}): Promise<UsageSnapshot> {
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch
-  const timeoutMs = options.timeoutMs ?? 15_000
-  const userAgent = options.userAgent ?? "opencode-usage-panel/0.4.0"
-
+async function fetchSnapshot(Http, token) {
   const [usageResult, goResult, billingResult] = await Promise.all([
-    requestJson(USAGE_URL, token, fetchImpl, timeoutMs, userAgent),
-    requestJson(GO_STATUS_URL, token, fetchImpl, timeoutMs, userAgent),
-    requestJson(BILLING_URL, token, fetchImpl, timeoutMs, userAgent),
+    requestJson(Http, USAGE_URL, token),
+    requestJson(Http, GO_STATUS_URL, token),
+    requestJson(Http, BILLING_URL, token),
   ])
 
   let usage = parseUsage(usageResult.body)
@@ -257,7 +267,7 @@ export async function fetchSnapshot(token: string, options: FetchSnapshotOptions
   // If the usage endpoint failed but go/status worked, rebuild the meters from
   // the dollar amounts go/status reports.
   if ((!usage.ok || usage.windows.length === 0) && Object.keys(go.meters).length > 0) {
-    const windows: WindowInfo[] = []
+    const windows = []
     for (const item of WINDOWS) {
       const meter = go.meters[item.id]
       if (!meter) continue
@@ -304,4 +314,11 @@ export async function fetchSnapshot(token: string, options: FetchSnapshotOptions
     balance,
     plan: go.plan,
   }
+}
+
+module.exports = {
+  fetchSnapshot,
+  hashKey,
+  isNum,
+  selectToken,
 }

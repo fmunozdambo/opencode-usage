@@ -1,18 +1,26 @@
 # OpenCode Usage
 
-OpenCode plugin showing the **Console credit balance** and **OpenCode Go
-usage limits** (5-hour, weekly, and monthly windows) as used-percentage progress
-bars in both the OpenCode terminal UI and OpenCode Desktop.
+GUI-only OpenCode Desktop plugin showing the **Console credit balance** and
+**OpenCode Go usage limits** (5-hour, weekly, and monthly windows) as
+used-percentage progress bars.
+
+It runs entirely on the Desktop machine and talks to the same OpenCode server
+Desktop is connected to. No server plugin, TUI part, or RPC registration is
+needed on the server.
 
 ## Features
 
-### Desktop (OpenCode Desktop)
+### OpenCode Desktop
 
-- **Left sidebar section**: compact, native-styled Console balance and OpenCode
-  Go 5-hour, weekly, and monthly progress bars with `% used` and reset
-  countdowns, plus a refresh button. Click the header/chevron to collapse it;
-  hover a window for its exact reset time and used/limit USD. The section uses
-  OpenCode's semantic theme tokens and follows theme/scheme changes live.
+- **Left sidebar footer**: sits at the left-bottom below the session list with
+  compact, native-styled Console balance and OpenCode Go 5-hour, weekly, and
+  monthly progress bars (`% used` + reset countdown), plus a refresh button.
+- **Collapsed summary**: click the header/chevron to collapse the section; it
+  then shows the window closest to 100% (for example `wk 96%`), colored by
+  status.
+- **Usage colors**: neutral under 80%, orange (`status-warning`) from 80%, and
+  red (`status-danger`) from 95% or when the window is rate-limited. Progress
+  bars and percentages use the same threshold colors.
 - **Title bar summary**: compact `$19.61 · 5h 7% · wk 4% · mo 23%` (click to
   open).
 - **Panel "Usage & Balance"**: Console balance; OpenCode Go windows with
@@ -23,73 +31,57 @@ bars in both the OpenCode terminal UI and OpenCode Desktop.
 - **Commands**: `OpenCode Usage: Open usage & balance` and
   `OpenCode Usage: Refresh usage & balance`.
 
-### Terminal (TUI)
-
-- **Sidebar panel**: OpenCode Go 5-hour, weekly, and monthly windows as text
-  progress bars with `% used` and reset countdowns, plus Console balance
-  (`$19.61`); click the header to collapse/expand.
-- **Home and prompt footer**: compact `$19.61 · 5h 7% · wk 4% · mo 23%`.
-- **Palette commands**:
-  - **Refresh OpenCode usage (toast)**
-  - **Collapse or expand OpenCode usage**
-
 Percentages are the used percentage for each OpenCode Go window.
 
 ## Install
 
 Requirements:
 
-- OpenCode `2.6.4` or newer (`1.22` GUI contract for Desktop).
-- Signed in to OpenCode Go or OpenCode Console on the server that runs the
-  plugin so the plugin can read usage data.
+- OpenCode Desktop with GUI plugin contract `1.22` (OpenCode `2.6.4` or
+  newer).
+- The OpenCode server Desktop is connected to is signed in to OpenCode Console
+  or OpenCode Go. The server can be remote (such as `ops`) or local.
+- Outbound HTTPS access from the Mac/Desktop machine to `opencode.ai` so the
+  GUI can call the usage and billing endpoints.
+- Approve the plugin's `network` capability in Desktop when prompted.
 
-Install the plugin from this repository:
-
-```sh
-opencode plugin add 'github:fmunozdambo/opencode-usage'
-```
-
-Or pin a release tag:
-
-```sh
-opencode plugin add 'github:fmunozdambo/opencode-usage#v0.4.0'
-```
-
-If HTTPS Git authentication is not available, use SSH:
+The plugin is a local OpenCode Desktop plugin folder. Extract the release
+tarball into Desktop's plugin directory on the Mac and relaunch Desktop:
 
 ```sh
-opencode plugin add 'git+ssh://git@github.com/fmunozdambo/opencode-usage.git'
+gh release download v0.5.0 -R fmunozdambo/opencode-usage \
+  -p 'opencode-usage-gui-v0.5.0.tar.gz' -D ~/Downloads --clobber
+
+rm -rf ~/.config/opencode/plugins/opencode-usage
+mkdir -p ~/.config/opencode/plugins/opencode-usage
+tar -xzf ~/Downloads/opencode-usage-gui-v0.5.0.tar.gz \
+  -C ~/.config/opencode/plugins/opencode-usage
 ```
 
-Restart the OpenCode server/Desktop/TUI after installing. Desktop asks once to
-enable **OpenCode Usage** and lists the requested `server-rpc` capability (it
-calls the server part's RPC). After editing plugin files, reload from
-**Settings › Extensions › Plugins** or relaunch Desktop; run
+Desktop asks once to enable **OpenCode Usage**. After editing plugin files,
+reload from **Settings › Extensions › Plugins** or relaunch Desktop; run
 `opencode-desktop --plugin-index` to inspect loaded GUI plugins.
 
-### Desktop connected to a remote server
+### Remote servers
 
-OpenCode Desktop loads third-party GUI plugins from the machine running
-Desktop, not from a remote server. When using Desktop against a remote server:
+Desktop loads third-party GUI plugins from the machine running Desktop, not
+from a remote server. With this GUI-only plugin:
 
-1. Install the plugin on the **Mac/Desktop machine** (so Desktop loads the GUI
-   part).
-2. Also install the plugin on the **remote server** (so the server exposes the
-   `opencode-usage` RPC and has the OpenCode credential).
+1. Install it only on the **Mac/Desktop machine**.
+2. Do **not** install a server plugin on the remote server. Desktop's existing
+   server connection and credential are enough.
+3. Keep Desktop connected to any OpenCode server whose Console/Go sign-in
+   should be read.
 
-Connecting Desktop to a server that does not have the plugin installed makes
-the GUI show an error instead of data. If Desktop uses its own local server only,
-installing once on the Mac is enough.
+### Local copy from this repository
 
-The web/browser client cannot load third-party GUI plugins at all; the GUI
-features require OpenCode Desktop.
+Copy or link the `gui/` folder itself as the plugin folder; `plugin.toml` must
+sit at the root of `~/.config/opencode/plugins/opencode-usage/`:
 
-### Remote Git repositories
-
-This repository is intended to be usable as a private plugin repo. Accessing
-it with `opencode plugin add` requires GitHub authentication for the private
-repository (for example `gh auth login` or a configured SSH key). Making the
-repository public lets anyone install the same command without credentials.
+```sh
+rm -rf ~/.config/opencode/plugins/opencode-usage
+cp -R /path/to/opencode-usage/gui ~/.config/opencode/plugins/opencode-usage
+```
 
 ## Configuration
 
@@ -112,41 +104,33 @@ package entry directly:
 ```
 
 - `refreshSeconds` (default `60`, minimum `15`): UI polling interval.
-- `cacheSeconds` (default `15`, minimum `0`): server-side response cache TTL.
+- `cacheSeconds` (default `15`, minimum `0`): Desktop-side response cache TTL
+  for unchanged credentials; manual refresh and the Refresh command bypass it.
 - `sidebarCollapsed` (default `false`): start the Desktop sidebar section
   collapsed; the header/chevron still expands it in the window.
 
 ## Data sources
 
-Read-only calls made by the server part using the credential already stored by
-OpenCode:
+The GUI-only plugin makes these read-only calls:
 
+- `GET /api/credential` on the connected OpenCode server to read the active
+  `opencode` (Console OAuth) or `opencode-go` credential.
 - `https://opencode.ai/zen/go/v1/usage`
 - `https://opencode.ai/console/api/go/status`
 - `https://opencode.ai/console/api/billing/status`
 
-The server part resolves the active `opencode` (Console OAuth sign-in) or
-`opencode-go` credential through `ctx.integration.connection.resolve`, so the
-token never reaches the TUI or Desktop UI. Results are cached briefly and
-shared across clients attached to the same server process.
+The credential is held in memory only, is never logged or written by the
+plugin, and is sent only as a Bearer token to those `opencode.ai` endpoints.
+If the connected server has no active Console or OpenCode Go sign-in, the
+sidebar displays a signed-out message.
 
 ## Package layout
 
-- `src/index.ts`: server part and RPC registration.
-- `src/rpc.ts`: typed `opencode-usage` RPC contract (`usage`, `refresh`).
-- `src/usage.ts`: usage/balance fetchers and response parsers.
-- `src/tui.mjs`: TUI sidebar, footer, and palette commands.
-- `gui/`: OpenCode Desktop GUI part (`plugin.toml`, `init.js`, icons).
-
-The package exports all parts from one entry:
-
-```json
-{
-  "exports": {
-    ".": "./src/index.ts",
-    "./tui": "./src/tui.mjs",
-    "./rpc": "./src/rpc.ts",
-    "./gui-experimental": "./gui/plugin.toml"
-  }
-}
-```
+- `gui/plugin.toml`: OpenCode Desktop GUI manifest (contract `1.22`,
+  capability `network`).
+- `gui/init.js`: Desktop sidebar footer, title bar, panel, Settings page,
+  commands, and theme handling.
+- `gui/usage.js`: credential selection, direct API requests, and response
+  parsers.
+- `gui/icons/`: `dollar.svg` and `refresh.svg`.
+- `package.json` exports only `./gui-experimental` → `./gui/plugin.toml`.
