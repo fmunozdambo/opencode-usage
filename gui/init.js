@@ -28,12 +28,13 @@ const CARD = Object.freeze({
   radius: 8,
 })
 
-// Match the Desktop sidebar's native section headers and rows:
-// 12/13 pt chrome type, 8 pt leading inset, 24 pt header rhythm.
+// Match Desktop's native chrome type: UI (13/440), UI medium (13/530), and
+// 11 pt metadata, all on a 16 pt line box. Sidebar rows use 8 pt insets and
+// section headers use a 24 pt row height.
 const SIDEBAR = Object.freeze({ w: "full", gap: 2 })
-const SIDEBAR_HEAD = Object.freeze({ size: 12, weight: "medium", lineHeight: 16, tracking: -0.04 })
-const SIDEBAR_TEXT = Object.freeze({ size: 12, lineHeight: 16, tracking: -0.04 })
-const SIDEBAR_META = Object.freeze({ size: 11, lineHeight: 14, tabular: true })
+const SIDEBAR_HEAD = Object.freeze({ size: 13, weight: "regular", lineHeight: 16, tracking: -0.04 })
+const SIDEBAR_TEXT = Object.freeze({ size: 13, weight: "regular", lineHeight: 16, tracking: -0.04 })
+const SIDEBAR_META = Object.freeze({ size: 11, weight: "regular", lineHeight: 16, tabular: true })
 
 function isNum(value) {
   return typeof value === "number" && Number.isFinite(value)
@@ -412,6 +413,7 @@ module.exports = plugin.defineWindow((ctx) => {
         ui.text("OpenCode Usage", {
           ...SIDEBAR_HEAD,
           color: "text-faint",
+          hoverGroupColor: "text-muted",
           truncate: true,
           shrink: true,
           minW: 0,
@@ -434,6 +436,7 @@ module.exports = plugin.defineWindow((ctx) => {
         ui.icon(sidebarExpanded ? "chevron-down" : "chevron-right", {
           size: 12,
           color: "icon-weaker",
+          hoverGroupColor: "icon-muted",
         }),
       )
       const children = [
@@ -448,8 +451,8 @@ module.exports = plugin.defineWindow((ctx) => {
               pl: 8,
               pr: 4,
               minW: 0,
-              radius: 6,
-              hover: "surface-hover",
+              radius: 4,
+              hoverGroup: true,
               role: "button",
               label: toggleLabel,
               onPress: view.Handler(() => {
@@ -501,7 +504,7 @@ module.exports = plugin.defineWindow((ctx) => {
             {
               key: "balance",
               w: "full",
-              h: 22,
+              h: 28,
               px: 8,
               radius: 6,
               align: "center",
@@ -522,7 +525,7 @@ module.exports = plugin.defineWindow((ctx) => {
               }),
               ui.text(money(available), {
                 ...SIDEBAR_TEXT,
-                weight: "semibold",
+                weight: "medium",
                 tabular: true,
                 color: toneColor(tone),
               }),
@@ -589,8 +592,8 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!balance) return null
     if (!balance.ok) {
       return ui.col(CARD, [
-        ui.text("Console balance", { size: 12, weight: "semibold", color: "text-weak" }),
-        ui.text(shortError(balance.error ?? "Unavailable", 120), { size: 13, color: "status-danger", wrap: true }),
+        ui.text("Console balance", { size: 13, weight: "medium", lineHeight: 16, color: "text-weak" }),
+        ui.text(shortError(balance.error ?? "Unavailable", 120), { size: 13, color: "status-danger", lineHeight: 16, wrap: true }),
       ])
     }
     const available = balanceValue(balance)
@@ -615,14 +618,14 @@ module.exports = plugin.defineWindow((ctx) => {
     if (!usage) return null
     if (!usage.ok) {
       return ui.col(CARD, [
-        ui.text("OpenCode Go", { size: 12, weight: "semibold", color: "text-weak" }),
-        ui.text(shortError(usage.error ?? "Unavailable", 120), { size: 13, color: "status-danger", wrap: true }),
+        ui.text("OpenCode Go", { size: 13, weight: "medium", lineHeight: 16, color: "text-weak" }),
+        ui.text(shortError(usage.error ?? "Unavailable", 120), { size: 13, color: "status-danger", lineHeight: 16, wrap: true }),
       ])
     }
     const windows = orderedWindows(usage.windows)
-    const children = [ui.text("OpenCode Go", { size: 12, weight: "semibold", color: "text-weak" })]
+    const children = [ui.text("OpenCode Go", { size: 13, weight: "medium", lineHeight: 16, color: "text-weak" })]
     if (windows.length === 0) {
-      children.push(ui.text("No usage windows returned", { size: 12, color: "text-weaker" }))
+      children.push(ui.text("No usage windows returned", { size: 12, lineHeight: 16, color: "text-weaker" }))
     }
 
     const now = Date.now()
@@ -637,8 +640,8 @@ module.exports = plugin.defineWindow((ctx) => {
       const detail = [reset, amounts].filter(Boolean).join(" · ")
       const group = [
         ui.row({ w: "full", align: "center", justify: "between", gap: 8 }, [
-          ui.text(name, { size: 13, weight: "medium", color: "text-strong" }),
-          ui.text(percentText(window), { size: 13, weight: "semibold", tabular: true, color: toneColor(tone) }),
+          ui.text(name, { size: 13, weight: "medium", lineHeight: 16, color: "text-strong" }),
+          ui.text(percentText(window), { size: 13, weight: "medium", lineHeight: 16, tabular: true, color: toneColor(tone) }),
         ]),
         ui.progressBar({
           value: barPercent(window),
@@ -648,7 +651,7 @@ module.exports = plugin.defineWindow((ctx) => {
           label: `Go ${name} usage`,
         }),
       ]
-      if (detail) group.push(ui.text(detail, { size: 11, color: "text-weaker", tabular: true }))
+      if (detail) group.push(ui.text(detail, { size: 11, lineHeight: 16, color: "text-weaker", tabular: true }))
       children.push(ui.col({ w: "full", gap: 4 }, group))
     }
 
@@ -657,7 +660,7 @@ module.exports = plugin.defineWindow((ctx) => {
       const parts = []
       if (plan.termEndsAt) parts.push(`renews ${formatReset(plan.termEndsAt)}`)
       if (typeof plan.useBalance === "boolean") parts.push(`extra usage ${plan.useBalance ? "on" : "off"}`)
-      if (parts.length > 0) children.push(ui.text(parts.join(" · "), { size: 12, color: "text-weaker" }))
+      if (parts.length > 0) children.push(ui.text(parts.join(" · "), { size: 12, lineHeight: 16, color: "text-weaker" }))
     }
 
     return ui.col(CARD, children)
@@ -696,9 +699,10 @@ module.exports = plugin.defineWindow((ctx) => {
       children.push(
         ui.row({ w: "full", align: "center", justify: "between", gap: 12 }, [
           ui.col({ gap: 2 }, [
-            ui.text("OpenCode Usage", { size: 16, weight: "semibold", color: "text-strong" }),
+            ui.text("OpenCode Usage", { size: 15, weight: "semibold", lineHeight: 20, color: "text-strong" }),
             ui.text("OpenCode Go usage windows and Console credit balance", {
               size: 12,
+              lineHeight: 16,
               color: "text-weak",
             }),
           ]),

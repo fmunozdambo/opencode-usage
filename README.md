@@ -115,5 +115,5 @@ those `opencode.ai` endpoints.
   commands, and theme handling.
 - `gui/usage.js`: credential selection, direct API requests, and response
   parsers.
-- `gui/icons/`: `dollar.svg` and `refresh.svg`.
+- `gui/icons/`: `dollar.svg`; refresh and chevrons use OpenCode’s built-in icons.
 - `package.json` exports `./gui-experimental` → `./gui/plugin.toml`.
