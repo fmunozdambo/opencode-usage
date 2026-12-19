@@ -43,32 +43,30 @@ Requirements:
   usage and billing endpoints.
 - Approve the plugin's `network` capability in Desktop when prompted.
 
-The plugin is a local OpenCode Desktop plugin folder. Extract the release
-tarball into Desktop's plugin directory on the Mac and relaunch Desktop:
+Add the plugin using OpenCode's plugin command:
 
 ```sh
-gh release download v0.5.0 -R fmunozdambo/opencode-usage \
-  -p 'opencode-usage-gui-v0.5.0.tar.gz' -D ~/Downloads --clobber
-
-rm -rf ~/.config/opencode/plugins/opencode-usage
-mkdir -p ~/.config/opencode/plugins/opencode-usage
-tar -xzf ~/Downloads/opencode-usage-gui-v0.5.0.tar.gz \
-  -C ~/.config/opencode/plugins/opencode-usage
+opencode plugin add github:fmunozdambo/opencode-usage
 ```
 
-Desktop asks once to enable **OpenCode Usage**. After editing plugin files,
-reload from **Settings › Extensions › Plugins** or relaunch Desktop; run
-`opencode-desktop --plugin-index` to inspect loaded GUI plugins.
+Relaunch OpenCode Desktop. Desktop asks once to enable **OpenCode Usage**;
+approve its `network` capability so it can fetch usage and balance data.
 
-### Local copy from this repository
-
-Copy or link the `gui/` folder itself as the plugin folder; `plugin.toml` must
-sit at the root of `~/.config/opencode/plugins/opencode-usage/`:
+To update it later:
 
 ```sh
-rm -rf ~/.config/opencode/plugins/opencode-usage
-cp -R /path/to/opencode-usage/gui ~/.config/opencode/plugins/opencode-usage
+opencode plugin update
 ```
+
+To remove it:
+
+```sh
+opencode plugin remove github:fmunozdambo/opencode-usage
+```
+
+For local development, place or link the `gui/` folder (the folder containing
+`plugin.toml`) at `~/.config/opencode/plugins/opencode-usage`, then reload from
+**Settings › Extensions › Plugins** or relaunch Desktop.
 
 ## Configuration
 
