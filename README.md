@@ -1,0 +1,146 @@
+# OpenCode Usage
+
+OpenCode plugin showing the **Console credit balance** and **OpenCode Go
+remaining dollar allowance** in both the OpenCode terminal UI and OpenCode
+Desktop.
+
+Built-in `/usage` already shows the Go percentage windows, so this plugin
+focuses on the balance and USD amounts it does not show.
+
+## Features
+
+### Desktop (OpenCode Desktop)
+
+- **Left sidebar section**: Console balance and Go monthly remaining USD, with a
+  refresh button.
+- **Title bar summary**: compact `$19.61 · Go $45.72` (click to open).
+- **Panel "Usage & Balance"**: Console balance, Go monthly remaining, per-window
+  remaining USD and reset countdowns, and plan renewal info.
+- **Settings › OpenCode Usage**: the same balance and Go breakdown as a settings
+  page with a Refresh action.
+- **Commands**: `OpenCode Usage: Open usage & balance` and
+  `OpenCode Usage: Refresh usage & balance`.
+
+### Terminal (TUI)
+
+- **Sidebar panel**: Go monthly remaining USD (`$45.72 left of $60.00`) and
+  Console balance (`$19.61`); click the header to collapse/expand.
+- **Home and prompt footer**: compact `Go $45.72 left · $19.61`.
+- **Palette commands**:
+  - **Refresh OpenCode usage (toast)**
+  - **Collapse or expand OpenCode usage**
+
+Percentage windows are left to the built-in `/usage` dialog.
+
+## Install
+
+Requirements:
+
+- OpenCode `2.6.4` or newer (`1.22` GUI contract for Desktop).
+- Signed in to OpenCode Go or OpenCode Console on the server that runs the
+  plugin so the plugin can read usage data.
+
+Install the plugin from this repository:
+
+```sh
+opencode plugin add 'github:fmunozdambo/opencode-usage'
+```
+
+Or pin a release tag:
+
+```sh
+opencode plugin add 'github:fmunozdambo/opencode-usage#v0.2.0'
+```
+
+If HTTPS Git authentication is not available, use SSH:
+
+```sh
+opencode plugin add 'git+ssh://git@github.com/fmunozdambo/opencode-usage.git'
+```
+
+Restart the OpenCode server/Desktop/TUI after installing. Desktop asks once to
+enable **OpenCode Usage** and lists the requested `server-rpc` capability (it
+calls the server part's RPC). After editing plugin files, reload from
+**Settings › Extensions › Plugins** or relaunch Desktop; run
+`opencode-desktop --plugin-index` to inspect loaded GUI plugins.
+
+### Desktop connected to a remote server
+
+OpenCode Desktop loads third-party GUI plugins from the machine running
+Desktop, not from a remote server. When using Desktop against a remote server:
+
+1. Install the plugin on the **Mac/Desktop machine** (so Desktop loads the GUI
+   part).
+2. Also install the plugin on the **remote server** (so the server exposes the
+   `opencode-usage` RPC and has the OpenCode credential).
+
+Connecting Desktop to a server that does not have the plugin installed makes
+the GUI show an error instead of data. If Desktop uses its own local server only,
+installing once on the Mac is enough.
+
+The web/browser client cannot load third-party GUI plugins at all; the GUI
+features require OpenCode Desktop.
+
+### Remote Git repositories
+
+This repository is intended to be usable as a private plugin repo. Accessing
+it with `opencode plugin add` requires GitHub authentication for the private
+repository (for example `gh auth login` or a configured SSH key). Making the
+repository public lets anyone install the same command without credentials.
+
+## Configuration
+
+Optional plugin options can be set in `opencode.json(c)` when configuring the
+package entry directly:
+
+```jsonc
+{
+  "plugins": [
+    {
+      "package": "github:fmunozdambo/opencode-usage",
+      "options": {
+        "refreshSeconds": 60,
+        "cacheSeconds": 15
+      }
+    }
+  ]
+}
+```
+
+- `refreshSeconds` (default `60`, minimum `15`): UI polling interval.
+- `cacheSeconds` (default `15`, minimum `0`): server-side response cache TTL.
+
+## Data sources
+
+Read-only calls made by the server part using the credential already stored by
+OpenCode:
+
+- `https://opencode.ai/zen/go/v1/usage`
+- `https://opencode.ai/console/api/go/status`
+- `https://opencode.ai/console/api/billing/status`
+
+The server part resolves the active `opencode` (Console OAuth sign-in) or
+`opencode-go` credential through `ctx.integration.connection.resolve`, so the
+token never reaches the TUI or Desktop UI. Results are cached briefly and
+shared across clients attached to the same server process.
+
+## Package layout
+
+- `src/index.ts`: server part and RPC registration.
+- `src/rpc.ts`: typed `opencode-usage` RPC contract (`usage`, `refresh`).
+- `src/usage.ts`: usage/balance fetchers and response parsers.
+- `src/tui.mjs`: TUI sidebar, footer, and palette commands.
+- `gui/`: OpenCode Desktop GUI part (`plugin.toml`, `init.js`, icons).
+
+The package exports all parts from one entry:
+
+```json
+{
+  "exports": {
+    ".": "./src/index.ts",
+    "./tui": "./src/tui.mjs",
+    "./rpc": "./src/rpc.ts",
+    "./gui-experimental": "./gui/plugin.toml"
+  }
+}
+```

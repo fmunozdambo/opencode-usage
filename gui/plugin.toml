@@ -1,0 +1,8 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "opencode-usage"
+name = "OpenCode Usage"
+version = "0.2.0"
+contract = "1.22"
+description = "OpenCode Go remaining allowance and Console credit balance in OpenCode Desktop."
+entry = "init.js"
+capabilities = ["server-rpc"]

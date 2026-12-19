@@ -1,0 +1,19 @@
+{
+  "name": "@fmunozdambo/opencode-usage",
+  "version": "0.2.0",
+  "description": "OpenCode Go remaining allowance and Console balance in the OpenCode TUI and Desktop",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tui": "./src/tui.mjs",
+    "./rpc": "./src/rpc.ts",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": ["src", "gui", "README.md"],
+  "keywords": ["opencode", "opencode-plugin", "usage", "opencode-go", "console"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fmunozdambo/opencode-usage.git"
+  },
+  "homepage": "https://github.com/fmunozdambo/opencode-usage#readme"
+}
