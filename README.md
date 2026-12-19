@@ -1,5 +1,8 @@
 # OpenCode Usage
 
+[![MIT License](https://img.shields.io/github/license/fmunozdambo/opencode-usage.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/fmunozdambo/opencode-usage.svg)](https://github.com/fmunozdambo/opencode-usage/releases)
+
 OpenCode Desktop plugin showing the **Console credit balance** and
 **OpenCode Go usage limits** (5-hour, weekly, and monthly windows) as
 used-percentage progress bars.
@@ -37,18 +40,16 @@ sign-in from the OpenCode server Desktop uses.
 
 Percentages are the used percentage for each OpenCode Go window.
 
-## Install
-
-Requirements:
+## Requirements
 
 - OpenCode Desktop with GUI plugin contract `1.22` (OpenCode `2.6.4` or
   newer).
 - Active OpenCode Console or OpenCode Go sign-in in OpenCode.
 - Outbound HTTPS access from the Desktop machine to `opencode.ai` for the
   usage and billing endpoints.
-- Approve the plugin's `network` capability in Desktop when prompted.
+- Approval of the plugin's `network` capability in Desktop.
 
-Add the plugin using OpenCode's plugin command:
+## Install
 
 ```sh
 opencode plugin add github:fmunozdambo/opencode-usage
@@ -99,7 +100,7 @@ package entry directly:
 - `sidebarCollapsed` (default `false`): start the Desktop sidebar section
   collapsed; the header/chevron still expands it in the window.
 
-## Data sources
+## Privacy & data sources
 
 The plugin makes these read-only calls:
 
@@ -109,17 +110,42 @@ The plugin makes these read-only calls:
 - `https://opencode.ai/console/api/go/status`
 - `https://opencode.ai/console/api/billing/status`
 
-The plugin keeps the credential in memory and sends it as a Bearer token to
-those `opencode.ai` endpoints.
+The credential stays in memory and is sent only as a Bearer token to those
+`opencode.ai` endpoints. The plugin collects no telemetry and sends no data
+anywhere else.
 
-## Package layout
+## Limitations
+
+- **OpenCode Desktop only.** The TUI and OpenCode Android/iOS apps do not load
+  Desktop GUI plugins.
+- Uses OpenCode's experimental GUI plugin API (`contract 1.22`); future
+  OpenCode releases may require a plugin update.
+- Data depends on the read-only `opencode.ai` endpoints above and on the local
+  OpenCode credential endpoint.
+
+## Development
+
+Requires Node.js 18+ for the test harness.
+
+```sh
+npm test      # mock Desktop host + plugin assertions
+npm run check # syntax checks + tests
+```
+
+Package layout:
 
 - `gui/plugin.toml`: OpenCode Desktop GUI manifest (contract `1.22`,
   capability `network`).
 - `gui/init.js`: Desktop sidebar footer, title bar, panel, Settings page,
-  commands, theme/locale handling, and native icon/metric usage.
+  commands, theme/locale handling, and icon/metric usage.
 - `gui/usage.js`: credential selection, direct API requests, and response
   parsers.
 - `gui/icons/dollar.svg`: custom dollar icon for the title bar, panel, and
   Settings page.
+- `test/gui.test.cjs`: mock-host tests with fixture data in
+  `test/fixtures/`.
 - `package.json` exports `./gui-experimental` → `./gui/plugin.toml`.
+
+## License
+
+[MIT](LICENSE)

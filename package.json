@@ -1,12 +1,29 @@
 {
   "name": "@fmunozdambo/opencode-usage",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Compact OpenCode Go usage windows and Console balance in OpenCode Desktop",
+  "license": "MIT",
+  "author": "fmunozdambo",
+  "scripts": {
+    "test": "node test/gui.test.cjs",
+    "check": "node --check gui/init.js && node --check gui/usage.js && node --check test/gui.test.cjs && node test/gui.test.cjs"
+  },
   "exports": {
     "./gui-experimental": "./gui/plugin.toml"
   },
-  "files": ["gui", "README.md"],
-  "keywords": ["opencode", "opencode-plugin", "opencode-desktop", "usage", "opencode-go", "console"],
+  "files": [
+    "gui",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "opencode-desktop",
+    "usage",
+    "opencode-go",
+    "console"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fmunozdambo/opencode-usage.git"

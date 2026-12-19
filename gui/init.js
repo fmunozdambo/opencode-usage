@@ -264,6 +264,13 @@ module.exports = plugin.defineWindow((ctx) => {
   let titlebarContribution
   let pollTask
   let eventTask
+  const subscriptions = []
+
+  function connectSubscription(emitter, callback) {
+    if (!emitter || typeof emitter.Connect !== "function") return
+    const handle = emitter.Connect(callback)
+    if (handle && typeof handle.Disconnect === "function") subscriptions.push(handle)
+  }
 
   function presentationVersion() {
     const theme = Theme.Current()
@@ -351,10 +358,22 @@ module.exports = plugin.defineWindow((ctx) => {
     const summary = compactSummary(snapshot, format)
     if (ok && snapshot) {
       const failed = snapshot.ok === false
+      const partial = []
+      if (!failed) {
+        if (snapshot.usage && snapshot.usage.ok === false) {
+          partial.push(`Go usage: ${shortError(snapshot.usage.error ?? "unavailable", 120)}`)
+        }
+        if (snapshot.balance && snapshot.balance.ok === false) {
+          partial.push(`Console balance: ${shortError(snapshot.balance.error ?? "unavailable", 120)}`)
+        }
+      }
+      const problem = failed
+        ? shortError(snapshot.error ?? state.error ?? "Usage unavailable", 300)
+        : partial.join(" · ")
       Toast.Show({
         title: "OpenCode Usage",
-        description: failed ? shortError(state.error ?? "Usage unavailable", 300) : summary || "Updated",
-        variant: failed ? "error" : "success",
+        description: problem || summary || "Updated",
+        variant: problem ? "error" : "success",
       })
       return
     }
@@ -670,7 +689,6 @@ module.exports = plugin.defineWindow((ctx) => {
       const name = WINDOW_NAMES[window.id] ?? window.label ?? String(window.id)
       const tone = toneForWindow(window)
       const reset = window.resetsAt ? resetDetail(window.resetsAt, now, format) : ""
-      const detail = reset
       const group = [
         ui.row({ w: "full", align: "center", justify: "between", gap: 8 }, [
           ui.text(name, { size: 13, weight: "medium", lineHeight: 16, color: "text-strong" }),
@@ -694,7 +712,7 @@ module.exports = plugin.defineWindow((ctx) => {
           label: `Go ${name} usage`,
         }),
       ]
-      if (detail) group.push(ui.text(detail, { size: 11, lineHeight: 16, color: "text-weaker", tabular: true }))
+      if (reset) group.push(ui.text(reset, { size: 11, lineHeight: 16, color: "text-weaker", tabular: true }))
       children.push(ui.col({ w: "full", gap: 4 }, group))
     }
 
@@ -887,29 +905,28 @@ module.exports = plugin.defineWindow((ctx) => {
     },
   })
 
-  if (Theme.Changed && typeof Theme.Changed.Connect === "function") {
-    Theme.Changed.Connect(() => {
-      if (!disposed) bump()
-    })
-  }
-  if (I18n.Changed && typeof I18n.Changed.Connect === "function") {
-    I18n.Changed.Connect(() => {
-      if (!disposed) bump()
-    })
-  }
-  if (App.LocaleChanged && typeof App.LocaleChanged.Connect === "function") {
-    App.LocaleChanged.Connect(() => {
-      if (!disposed) bump()
-    })
-  }
+  connectSubscription(Theme.Changed, () => {
+    if (!disposed) bump()
+  })
+  connectSubscription(I18n.Changed, () => {
+    if (!disposed) bump()
+  })
+  connectSubscription(App.LocaleChanged, () => {
+    if (!disposed) bump()
+  })
 
   ctx.Disposing.Connect(() => {
     disposed = true
     if (eventTask) task.cancel(eventTask)
     if (pollTask) task.cancel(pollTask)
+    for (const handle of subscriptions.splice(0)) {
+      try {
+        handle.Disconnect()
+      } catch {}
+    }
   })
 
-  Server.OnEvent("session.execution.succeeded").Connect(() => {
+  connectSubscription(Server.OnEvent("session.execution.succeeded"), () => {
     if (disposed) return
     if (eventTask) task.cancel(eventTask)
     eventTask = task.delay(1.5, () => {
