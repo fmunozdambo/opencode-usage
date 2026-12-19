@@ -1,9 +1,9 @@
 /**
- * TUI part: OpenCode Go remaining dollars + Console balance.
+ * TUI part: OpenCode Go usage windows (5-hour, weekly, monthly) and Console
+ * balance.
  *
- * Built-in `/usage` already covers the Go percentage windows, so this part
- * stays limited to what `/usage` does not show: the Go plan's remaining USD
- * amount and the Console credit balance.
+ * Each Go window is shown as a used-percentage progress bar with its reset
+ * countdown, alongside the Console credit balance.
  */
 import { Plugin, usePlugin } from "@opencode/plugin/tui"
 import { jsx } from "@opentui/solid/jsx-runtime"
@@ -11,6 +11,10 @@ import { Show, createSignal } from "solid-js"
 import { UsageRpc } from "./rpc.ts"
 
 const [state, setState] = createSignal({ loading: true })
+
+const WINDOW_ORDER = ["rolling", "weekly", "monthly"]
+const WINDOW_NAMES = { rolling: "5-hour", weekly: "Weekly", monthly: "Monthly" }
+const WINDOW_SHORT = { rolling: "5h", weekly: "wk", monthly: "mo" }
 
 function errorText(error) {
   if (error instanceof Error) return error.message
@@ -41,15 +45,50 @@ function fmtUsd(value) {
   return `${negative ? "-" : ""}$${fixed}`
 }
 
-function monthlyWindow(snapshot) {
-  if (!snapshot?.usage?.ok) return undefined
-  const windows = Array.isArray(snapshot.usage.windows) ? snapshot.usage.windows : []
-  return windows.find((item) => item && item.id === "monthly")
+function orderedWindows(snapshot) {
+  if (!snapshot?.usage?.ok) return []
+  const list = Array.isArray(snapshot.usage.windows) ? snapshot.usage.windows : []
+  const out = []
+  for (const id of WINDOW_ORDER) {
+    const match = list.find((item) => item && item.id === id)
+    if (match) out.push(match)
+  }
+  for (const item of list) {
+    if (item && WINDOW_ORDER.indexOf(item.id) === -1) out.push(item)
+  }
+  return out
 }
 
 function usedPercent(window) {
   const used = Number(window?.percent)
-  return Number.isFinite(used) ? used : 0
+  return Number.isFinite(used) ? Math.max(0, used) : 0
+}
+
+function barPercent(window) {
+  return Math.max(0, Math.min(100, usedPercent(window)))
+}
+
+function percentText(window) {
+  return `${Math.round(usedPercent(window))}% used`
+}
+
+function progressBar(percent, width = 12) {
+  const filled = Math.round((Math.max(0, Math.min(100, percent)) / 100) * width)
+  return `${"█".repeat(filled)}${"░".repeat(width - filled)}`
+}
+
+function countdown(iso, now = Date.now()) {
+  if (!iso) return ""
+  const target = Date.parse(iso)
+  if (!Number.isFinite(target)) return ""
+  const remaining = target - now
+  if (remaining <= 0) return "now"
+  const minutes = Math.floor(remaining / 60000)
+  const hours = Math.floor(minutes / 60)
+  const days = Math.floor(hours / 24)
+  if (days > 0) return `${days}d ${String(hours % 24).padStart(2, "0")}h`
+  if (hours > 0) return `${hours}h ${String(minutes % 60).padStart(2, "0")}m`
+  return `${minutes}m`
 }
 
 function isLimited(window) {
@@ -76,16 +115,16 @@ function balanceColor(balance, theme) {
 function compact(snapshot) {
   if (!snapshot) return ""
   const parts = []
-  if (snapshot.usage?.ok) {
-    const monthly = monthlyWindow(snapshot)
-    if (monthly && typeof monthly.remainingUsd === "number") {
-      parts.push(`Go ${fmtUsd(monthly.remainingUsd)} left`)
-    }
-  }
   const balance = snapshot.balance
   if (balance?.ok) {
     const available = balance.availableUsd ?? balance.balanceUsd
     if (typeof available === "number") parts.push(fmtUsd(available))
+  }
+  if (snapshot.usage?.ok) {
+    for (const window of orderedWindows(snapshot)) {
+      const short = WINDOW_SHORT[window.id] ?? window.label ?? String(window.id)
+      parts.push(`${short} ${Math.round(usedPercent(window))}%`)
+    }
   }
   return parts.join(" · ")
 }
@@ -101,11 +140,63 @@ function providerAllowed(context) {
   }
 }
 
+function WindowRow(props) {
+  const context = usePlugin()
+  const theme = () => context.theme
+  const item = () => props.window
+
+  return jsx("box", {
+    flexDirection: "column",
+    get children() {
+      const window = item()
+      const name = WINDOW_NAMES[window.id] ?? window.label ?? String(window.id)
+      const tone = colorFor(window, theme())
+      const reset = window.resetsAt ? `  resets in ${countdown(window.resetsAt)}` : ""
+      return [
+        jsx("box", {
+          flexDirection: "row",
+          get children() {
+            return [
+              jsx("text", {
+                get fg() {
+                  return theme().text.muted
+                },
+                children: name.padEnd(7),
+              }),
+              jsx("text", {
+                get fg() {
+                  return tone
+                },
+                children: ` ${progressBar(barPercent(window))} `,
+              }),
+              jsx("text", {
+                get fg() {
+                  return tone
+                },
+                children: percentText(window),
+              }),
+            ]
+          },
+        }),
+        ...(reset
+          ? [
+              jsx("text", {
+                get fg() {
+                  return theme().text.faint
+                },
+                children: reset,
+              }),
+            ]
+          : []),
+      ]
+    },
+  })
+}
+
 function Panel(props) {
   const context = usePlugin()
   const theme = () => context.theme
   const snapshot = () => state().snapshot
-  const monthly = () => monthlyWindow(snapshot())
   const balance = () => snapshot()?.balance
   const topError = () => state().error ?? (snapshot() && snapshot().ok === false ? snapshot().error : undefined)
   const headerTail = () => {
@@ -185,43 +276,23 @@ function Panel(props) {
                   return snapshot()?.usage?.ok
                 },
                 get children() {
-                  return [
-                    jsx("box", {
-                      flexDirection: "row",
-                      get children() {
-                        return [
-                          jsx("text", {
-                            get fg() {
-                              return theme().text.muted
-                            },
-                            children: "Go plan",
-                          }),
-                          jsx("text", {
-                            get fg() {
-                              return colorFor(monthly(), theme())
-                            },
-                            get children() {
-                              const item = monthly()
-                              if (!item) return ""
-                              return typeof item.remainingUsd === "number"
-                                ? ` ${fmtUsd(item.remainingUsd)} left`
-                                : ` ${100 - Math.round(usedPercent(item))}% left`
-                            },
-                          }),
-                          jsx("text", {
-                            get fg() {
-                              return theme().text.faint
-                            },
-                            get children() {
-                              const item = monthly()
-                              return item && typeof item.limitUsd === "number"
-                                ? ` of ${fmtUsd(item.limitUsd)}`
-                                : ""
-                            },
-                          }),
-                        ]
+                  const windows = orderedWindows(snapshot())
+                  if (windows.length === 0) {
+                    return jsx("text", {
+                      get fg() {
+                        return theme().text.feedback.error.base
                       },
+                      children: "Go: no usage windows returned",
+                    })
+                  }
+                  return [
+                    jsx("text", {
+                      get fg() {
+                        return theme().text.muted
+                      },
+                      children: "OpenCode Go",
                     }),
+                    ...windows.map((window) => jsx(WindowRow, { window })),
                   ]
                 },
               }),
@@ -306,7 +377,9 @@ function Footer() {
   const color = () => {
     const snapshot = state().snapshot
     if (!snapshot?.ok) return theme().text.feedback.error.base
-    if (usedPercent(monthlyWindow(snapshot)) >= 80) return theme().text.feedback.warning.base
+    const windows = orderedWindows(snapshot)
+    if (windows.some(isLimited)) return theme().text.feedback.error.base
+    if (windows.some((window) => usedPercent(window) >= 80)) return theme().text.feedback.warning.base
     return theme().text.muted
   }
 
@@ -356,6 +429,7 @@ export default Plugin.define({
 
     let disposed = false
     let eventTimer
+    let retryTimer
 
     function currentError() {
       const current = state()
@@ -382,6 +456,14 @@ export default Plugin.define({
         }))
         return false
       }
+    }
+
+    async function pollWithRetry(remaining) {
+      const ok = await poll(false)
+      if (!ok && !disposed && remaining > 0) {
+        retryTimer = setTimeout(() => void pollWithRetry(remaining - 1), 1500)
+      }
+      return ok
     }
 
     context.keymap.layer(() => ({
@@ -425,7 +507,7 @@ export default Plugin.define({
       // Event bus unavailable; the poll timer still refreshes.
     }
 
-    void poll(false)
+    void pollWithRetry(3)
     const pollTimer = setInterval(() => void poll(false), intervalMs)
 
     context.ui.slot({
@@ -444,6 +526,7 @@ export default Plugin.define({
     return () => {
       disposed = true
       clearTimeout(eventTimer)
+      clearTimeout(retryTimer)
       clearInterval(pollTimer)
       stopEvent?.()
     }

@@ -1,36 +1,36 @@
 # OpenCode Usage
 
 OpenCode plugin showing the **Console credit balance** and **OpenCode Go
-remaining dollar allowance** in both the OpenCode terminal UI and OpenCode
-Desktop.
-
-Built-in `/usage` already shows the Go percentage windows, so this plugin
-focuses on the balance and USD amounts it does not show.
+usage limits** (5-hour, weekly, and monthly windows) as used-percentage progress
+bars in both the OpenCode terminal UI and OpenCode Desktop.
 
 ## Features
 
 ### Desktop (OpenCode Desktop)
 
-- **Left sidebar section**: Console balance and Go monthly remaining USD, with a
-  refresh button.
-- **Title bar summary**: compact `$19.61 · Go $45.72` (click to open).
-- **Panel "Usage & Balance"**: Console balance, Go monthly remaining, per-window
-  remaining USD and reset countdowns, and plan renewal info.
-- **Settings › OpenCode Usage**: the same balance and Go breakdown as a settings
-  page with a Refresh action.
+- **Left sidebar section**: Console balance and OpenCode Go 5-hour, weekly, and
+  monthly usage progress bars with percent used, plus a refresh button.
+- **Title bar summary**: compact `$19.61 · 5h 7% · wk 4% · mo 23%` (click to
+  open).
+- **Panel "Usage & Balance"**: Console balance; OpenCode Go windows with
+  progress bars, `% used`, reset countdowns, used/limit USD, and plan renewal
+  info.
+- **Settings › OpenCode Usage**: the same balance and Go usage breakdown as a
+  settings page with a Refresh action.
 - **Commands**: `OpenCode Usage: Open usage & balance` and
   `OpenCode Usage: Refresh usage & balance`.
 
 ### Terminal (TUI)
 
-- **Sidebar panel**: Go monthly remaining USD (`$45.72 left of $60.00`) and
-  Console balance (`$19.61`); click the header to collapse/expand.
-- **Home and prompt footer**: compact `Go $45.72 left · $19.61`.
+- **Sidebar panel**: OpenCode Go 5-hour, weekly, and monthly windows as text
+  progress bars with `% used` and reset countdowns, plus Console balance
+  (`$19.61`); click the header to collapse/expand.
+- **Home and prompt footer**: compact `$19.61 · 5h 7% · wk 4% · mo 23%`.
 - **Palette commands**:
   - **Refresh OpenCode usage (toast)**
   - **Collapse or expand OpenCode usage**
 
-Percentage windows are left to the built-in `/usage` dialog.
+Percentages are the used percentage for each OpenCode Go window.
 
 ## Install
 
@@ -49,7 +49,7 @@ opencode plugin add 'github:fmunozdambo/opencode-usage'
 Or pin a release tag:
 
 ```sh
-opencode plugin add 'github:fmunozdambo/opencode-usage#v0.2.0'
+opencode plugin add 'github:fmunozdambo/opencode-usage#v0.3.0'
 ```
 
 If HTTPS Git authentication is not available, use SSH:

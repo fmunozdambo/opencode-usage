@@ -1,10 +1,10 @@
 /**
- * OpenCode Desktop GUI part: OpenCode Go remaining allowance and Console
- * credit balance.
+ * OpenCode Desktop GUI part: OpenCode Go usage windows and Console credit
+ * balance.
  *
  * Values come from the server part over the `opencode-usage` RPC, so the
- * credential stays on the server. Built-in Desktop `/usage` shows Go
- * percentages; this adds the Console balance and dollar amounts in the
+ * credential stays on the server. Shows the 5-hour, weekly, and monthly Go
+ * windows as used-percentage progress bars plus the Console balance in the
  * sidebar, title bar, panel, and Settings page.
  */
 const plugin = require("@opencode/plugin")
@@ -13,6 +13,7 @@ const ui = require("@opencode/ui")
 const RPC_ID = "opencode-usage"
 const WINDOW_ORDER = ["rolling", "weekly", "monthly"]
 const WINDOW_NAMES = { rolling: "5-hour", weekly: "Weekly", monthly: "Monthly" }
+const WINDOW_SHORT = { rolling: "5h", weekly: "wk", monthly: "mo" }
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 const CARD = Object.freeze({
@@ -34,15 +35,17 @@ function money(value) {
   return `${value < 0 ? "-" : ""}$${Math.abs(value).toFixed(2)}`
 }
 
-function leftPercent(window) {
-  const used = Number(window?.percent)
-  if (!Number.isFinite(used)) return 0
-  return Math.max(0, Math.min(100, Math.round(100 - used)))
-}
-
 function usedPercent(window) {
   const used = Number(window?.percent)
-  return Number.isFinite(used) ? used : 0
+  return Number.isFinite(used) ? Math.max(0, used) : 0
+}
+
+function barPercent(window) {
+  return Math.max(0, Math.min(100, usedPercent(window)))
+}
+
+function percentText(window) {
+  return `${Math.round(usedPercent(window))}% used`
 }
 
 function isLimited(window) {
@@ -105,12 +108,6 @@ function orderedWindows(windows) {
   return out
 }
 
-function monthlyWindow(snapshot) {
-  if (!snapshot || !snapshot.usage || !snapshot.usage.ok) return undefined
-  const windows = orderedWindows(snapshot.usage.windows)
-  return windows.find((item) => item.id === "monthly")
-}
-
 function balanceValue(balance) {
   if (!balance || !balance.ok) return undefined
   const available = balance.availableUsd
@@ -154,8 +151,11 @@ function compactSummary(snapshot) {
     if (isNum(available)) parts.push(money(available))
   }
   if (snapshot.usage && snapshot.usage.ok) {
-    const monthly = monthlyWindow(snapshot)
-    if (monthly && isNum(monthly.remainingUsd)) parts.push(`Go ${money(monthly.remainingUsd)}`)
+    for (const window of orderedWindows(snapshot.usage.windows)) {
+      if (!window || !window.id) continue
+      const short = WINDOW_SHORT[window.id] ?? window.label ?? window.id
+      parts.push(`${short} ${Math.round(usedPercent(window))}%`)
+    }
   }
   return parts.join(" · ")
 }
@@ -353,28 +353,29 @@ module.exports = plugin.defineWindow((ctx) => {
         )
       }
 
-      const monthly = monthlyWindow(snapshot)
-      if (snapshot.usage && snapshot.usage.ok && monthly) {
-        const tone = toneForWindow(monthly)
-        const amount = isNum(monthly.remainingUsd)
-          ? `${money(monthly.remainingUsd)} left`
-          : `${leftPercent(monthly)}% left`
-        children.push(
-          ui.row({ w: "full", align: "center", justify: "between", gap: 8 }, [
-            ui.text("Go plan", { size: 12, color: "text-weak" }),
-            ui.text(amount, { size: 13, weight: "semibold", tabular: true, color: toneColor(tone) }),
-          ]),
-        )
-        if (isNum(monthly.remainingUsd) && isNum(monthly.limitUsd) && monthly.limitUsd > 0) {
-          children.push(
-            ui.progressBar({
-              value: Math.max(0, Math.min(monthly.limitUsd, monthly.remainingUsd)),
-              max: monthly.limitUsd,
-              tone,
-              height: 4,
-              label: "Go monthly remaining",
-            }),
-          )
+      if (snapshot.usage && snapshot.usage.ok) {
+        const windows = orderedWindows(snapshot.usage.windows)
+        if (windows.length === 0) {
+          children.push(ui.text("OpenCode Go usage unavailable", { size: 11, color: "status-danger", wrap: true }))
+        } else {
+          children.push(ui.text("OpenCode Go", { size: 12, color: "text-weak" }))
+          for (const window of windows) {
+            const name = WINDOW_NAMES[window.id] ?? window.label ?? String(window.id)
+            const tone = toneForWindow(window)
+            children.push(
+              ui.row({ w: "full", align: "center", justify: "between", gap: 8 }, [
+                ui.text(name, { size: 12, color: "text-weak" }),
+                ui.text(percentText(window), { size: 12, weight: "semibold", tabular: true, color: toneColor(tone) }),
+              ]),
+              ui.progressBar({
+                value: barPercent(window),
+                max: 100,
+                tone,
+                height: 4,
+                label: `Go ${name} usage`,
+              }),
+            )
+          }
         }
       } else if (snapshot.usage && snapshot.usage.error) {
         children.push(
@@ -426,54 +427,36 @@ module.exports = plugin.defineWindow((ctx) => {
       ])
     }
     const windows = orderedWindows(usage.windows)
-    const monthly = windows.find((item) => item.id === "monthly")
     const children = [ui.text("OpenCode Go", { size: 12, weight: "semibold", color: "text-weak" })]
-
-    if (monthly && isNum(monthly.remainingUsd)) {
-      const tone = toneForWindow(monthly)
-      children.push(
-        ui.row({ w: "full", align: "center", gap: 6 }, [
-          ui.text(money(monthly.remainingUsd), {
-            size: 22,
-            weight: "semibold",
-            tabular: true,
-            color: toneColor(tone),
-          }),
-          ui.text(isNum(monthly.limitUsd) ? `left of ${money(monthly.limitUsd)}` : "left", {
-            size: 12,
-            color: "text-weak",
-          }),
-        ]),
-      )
-      if (isNum(monthly.limitUsd) && monthly.limitUsd > 0) {
-        children.push(
-          ui.progressBar({
-            value: Math.max(0, Math.min(monthly.limitUsd, monthly.remainingUsd)),
-            max: monthly.limitUsd,
-            tone,
-            height: 6,
-            label: "Go monthly remaining",
-          }),
-        )
-      }
+    if (windows.length === 0) {
+      children.push(ui.text("No usage windows returned", { size: 12, color: "text-weaker" }))
     }
 
     const now = Date.now()
     for (const window of windows) {
+      const name = WINDOW_NAMES[window.id] ?? window.label ?? String(window.id)
       const tone = toneForWindow(window)
-      const amount = isNum(window.remainingUsd)
-        ? `${money(window.remainingUsd)} left${isNum(window.limitUsd) ? ` of ${money(window.limitUsd)}` : ""}`
-        : `${leftPercent(window)}% left`
       const reset = window.resetsAt ? `resets in ${countdown(window.resetsAt, now)}` : ""
-      const right = []
-      if (reset) right.push(ui.text(reset, { size: 12, color: "text-weaker" }))
-      right.push(ui.text(amount, { size: 12, weight: "medium", tabular: true, color: toneColor(tone) }))
-      children.push(
+      const amounts =
+        isNum(window.usedUsd) && isNum(window.limitUsd)
+          ? `${money(window.usedUsd)} of ${money(window.limitUsd)}`
+          : ""
+      const detail = [reset, amounts].filter(Boolean).join(" · ")
+      const group = [
         ui.row({ w: "full", align: "center", justify: "between", gap: 8 }, [
-          ui.text(WINDOW_NAMES[window.id] ?? window.label ?? String(window.id), { size: 12, color: "text-weak" }),
-          ui.row({ align: "center", gap: 8 }, right),
+          ui.text(name, { size: 13, weight: "medium", color: "text-strong" }),
+          ui.text(percentText(window), { size: 13, weight: "semibold", tabular: true, color: toneColor(tone) }),
         ]),
-      )
+        ui.progressBar({
+          value: barPercent(window),
+          max: 100,
+          tone,
+          height: 6,
+          label: `Go ${name} usage`,
+        }),
+      ]
+      if (detail) group.push(ui.text(detail, { size: 11, color: "text-weaker", tabular: true }))
+      children.push(ui.col({ w: "full", gap: 4 }, group))
     }
 
     const plan = snapshot.plan
@@ -521,7 +504,7 @@ module.exports = plugin.defineWindow((ctx) => {
         ui.row({ w: "full", align: "center", justify: "between", gap: 12 }, [
           ui.col({ gap: 2 }, [
             ui.text("OpenCode Usage", { size: 16, weight: "semibold", color: "text-strong" }),
-            ui.text("OpenCode Go remaining allowance and Console credit balance", {
+            ui.text("OpenCode Go usage windows and Console credit balance", {
               size: 12,
               color: "text-weak",
             }),
@@ -598,7 +581,7 @@ module.exports = plugin.defineWindow((ctx) => {
       if (!summary) return null
       return {
         label: summary,
-        title: "OpenCode Usage — open balance and Go allowance",
+        title: "OpenCode Usage — open balance and Go usage",
         icon: "dollar",
         busy: state.refreshing,
       }
@@ -609,7 +592,7 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddPanel({
     id: "usage",
     title: "Usage & Balance",
-    description: "OpenCode Go remaining allowance and Console credit balance",
+    description: "OpenCode Go usage windows and Console credit balance",
     icon: "dollar",
     width: 400,
     order: 80,
@@ -620,7 +603,7 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddSettingsPage({
     id: "opencode-usage",
     title: "OpenCode Usage",
-    description: "OpenCode Go remaining allowance and Console credit balance",
+    description: "OpenCode Go usage windows and Console credit balance",
     icon: "dollar",
     render: (view) =>
       renderOverview(view, {
@@ -645,8 +628,8 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddCommand({
     id: "open",
     title: "OpenCode Usage: Open usage & balance",
-    description: "Open the OpenCode Go remaining allowance and Console balance",
-    keywords: "go balance credits usage console billing",
+    description: "Open the OpenCode Go usage windows and Console balance",
+    keywords: "go usage percent limits balance credits console billing",
     group: "OpenCode Usage",
     run: () => openUsage(),
   })
@@ -654,7 +637,7 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddCommand({
     id: "refresh",
     title: "OpenCode Usage: Refresh usage & balance",
-    description: "Refetch the OpenCode Go allowance and Console balance",
+    description: "Refetch the OpenCode Go usage windows and Console balance",
     group: "OpenCode Usage",
     run: async () => {
       await refreshWithToast()

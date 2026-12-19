@@ -1,7 +1,7 @@
 {
   "name": "@fmunozdambo/opencode-usage",
-  "version": "0.2.0",
-  "description": "OpenCode Go remaining allowance and Console balance in the OpenCode TUI and Desktop",
+  "version": "0.3.0",
+  "description": "OpenCode Go usage windows and Console balance in the OpenCode TUI and Desktop",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
