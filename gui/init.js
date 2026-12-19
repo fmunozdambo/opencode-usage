@@ -670,11 +670,7 @@ module.exports = plugin.defineWindow((ctx) => {
       const name = WINDOW_NAMES[window.id] ?? window.label ?? String(window.id)
       const tone = toneForWindow(window)
       const reset = window.resetsAt ? resetDetail(window.resetsAt, now, format) : ""
-      const amounts =
-        isNum(window.usedUsd) && isNum(window.limitUsd)
-          ? `${format.money(window.usedUsd)} of ${format.money(window.limitUsd)}`
-          : ""
-      const detail = [reset, amounts].filter(Boolean).join(" · ")
+      const detail = reset
       const group = [
         ui.row({ w: "full", align: "center", justify: "between", gap: 8 }, [
           ui.text(name, { size: 13, weight: "medium", lineHeight: 16, color: "text-strong" }),
@@ -829,7 +825,7 @@ module.exports = plugin.defineWindow((ctx) => {
       return {
         label: summary,
         title: "OpenCode Usage — open balance and Go usage",
-        icon: "window-analytics",
+        icon: "dollar",
         busy: state.refreshing,
       }
     },
@@ -840,10 +836,10 @@ module.exports = plugin.defineWindow((ctx) => {
     id: "usage",
     title: "Usage & Balance",
     description: "OpenCode Go usage windows and Console credit balance",
-    icon: "window-analytics",
+    icon: "dollar",
     width: 400,
     order: 80,
-    mobile: { title: "Usage", order: 80, kind: "tab", icon: "window-analytics", cached: true },
+    mobile: { title: "Usage", order: 80, kind: "tab", icon: "dollar", cached: true },
     render: (view) => renderOverview(view, { key: "opencode-usage-overview-panel", pad: 16, scroll: true }),
   })
 
@@ -851,7 +847,7 @@ module.exports = plugin.defineWindow((ctx) => {
     id: "opencode-usage",
     title: "OpenCode Usage",
     description: "OpenCode Go usage windows and Console credit balance",
-    icon: "window-analytics",
+    icon: "dollar",
     render: (view) =>
       renderOverview(view, {
         key: "opencode-usage-overview-settings",

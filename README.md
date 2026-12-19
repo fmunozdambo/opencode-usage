@@ -23,17 +23,17 @@ sign-in from the OpenCode server Desktop uses.
 - **Title bar summary**: compact `$19.61 · 5h 7% · wk 4% · mo 23%` (click to
   open).
 - **Panel "Usage & Balance"**: Console balance; OpenCode Go windows with
-  progress bars, `% used`, exact reset time and countdown, used/limit USD, and
-  plan renewal info.
+  progress bars, `% used`, exact reset time and countdown, and plan renewal
+  info.
 - **Settings › OpenCode Usage**: the same balance and Go usage breakdown as a
   settings page with a Refresh action.
 - **Commands**: `OpenCode Usage: Open usage & balance` and
   `OpenCode Usage: Refresh usage & balance`.
-- **Native formatting**: amounts, percentages, reset dates, and updated times
-  use OpenCode's interface-language formatting; balance values and percentages
-  use Desktop's animated `ui.metric` digits.
-- **Native icons**: uses OpenCode's built-in `window-analytics`, `refresh`, and
-  chevron icons.
+- **Locale-aware formatting**: amounts, percentages, reset dates, and updated
+  times use OpenCode's interface-language formatting; balance values and
+  percentages use Desktop's animated `ui.metric` digits.
+- **Icons**: custom `dollar` icon for the title bar, panel, and Settings page;
+  built-in `refresh` and chevron icons elsewhere.
 
 Percentages are the used percentage for each OpenCode Go window.
 
@@ -120,4 +120,6 @@ those `opencode.ai` endpoints.
   commands, theme/locale handling, and native icon/metric usage.
 - `gui/usage.js`: credential selection, direct API requests, and response
   parsers.
+- `gui/icons/dollar.svg`: custom dollar icon for the title bar, panel, and
+  Settings page.
 - `package.json` exports `./gui-experimental` → `./gui/plugin.toml`.
